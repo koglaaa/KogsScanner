@@ -9,6 +9,7 @@ const last=()=>{const b=P.prof().backupAt;return b?`Last backup ${P.dnear(KN.ymd
 const PAGES={
   foods:['Saved foods',()=>count(size().foods,'food'),foods],
   values:['Own daily values',()=>{const t=P.prof().targets||{};return Object.keys(t).length?Object.entries(t).map(([k,v])=>`${P.NUT[k][0]} ${P.nval(k,v)} ${P.NUT[k][1]}`).join(', '):'None'},values],
+  sync:['Sync',()=>Syncing.line(),()=>Syncing.page()],
   backup:['Backup',last,backup],
   recipes:['Recipes from and to KogsKalender',()=>count(size().recipes,'recipe'),recipes],
   reader:['Receipt reader link',()=>ReceiptUI.readerLink()?'Set on this device':'Not set',reader],
@@ -83,7 +84,7 @@ function reader(){
     field('Address of the page',i),err,h('p',{class:'note'},'Kept on this device only. It is not part of the backup.'),h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Save'))));
 }
 const storageNote=()=>panel({title:'Where your data is'},h('div',{class:'pbody prose'},
-  h('p',null,'Only in this browser on this device. There is no account and no copy anywhere else.'),
+  h('p',null,Syncing.on()?'In this browser, and a copy in your own private Google Sheet.':'Only in this browser on this device. There is no account and no copy anywhere else.'),
   h('p',null,'Safari can clear the data of a website that was not opened for a week. If the app is on the Home Screen, that does not happen.'),
   h('p',null,'The Home Screen app starts with its own empty storage. So add it first, or save a backup here and bring it back there.'),
   h('p',null,'To add it on an iPhone: Share, then “Add to Home Screen”.')));
@@ -94,15 +95,15 @@ function about(){
       h('p',null,'Basic foods: ',a('USDA SR28','https://fdc.nal.usda.gov/'),', public domain. Average values for raw food.'),
       h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
       h('p',null,'Typeface: Poppins, SIL Open Font License. Solid icons: Phosphor Icons, MIT License.'))),
-    panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent.'),
+    panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent there.'),h('p',null,'If you switch on sync, all data also goes to your own Google Sheet.'),
       h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
 }
 function wipe(){
   const i=input({autocapitalize:'off',oninput:()=>b.disabled=i.value.trim().toLowerCase()!=='delete'}),z=size();
-  const b=btn('Delete all data',()=>{Store.wipe();
+  const b=btn('Delete all data',()=>{Syncing.disconnect();Store.wipe();
     try{for(const k of Object.keys(localStorage))if(k.startsWith('kogsnutrition-')&&k!=='kogsnutrition-v1')localStorage.removeItem(k);sessionStorage.removeItem('kogsnutrition-recipe-draft')}catch{}
     toast('All data deleted');go('#more')},'red',{disabled:true});
-  return panel(null,h('div',{class:'pbody stack'},h('p',null,`This removes ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')} and all answers from this device. It cannot be undone. Save a backup first if you may need them.`),
+  return panel(null,h('div',{class:'pbody stack'},h('p',null,`This removes ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')} and all answers from this device. It cannot be undone.${Syncing.on()?' Sync is switched off here first; your Google Sheet and your other devices keep their data.':''} Save a backup first if you may need them.`),
     field('Type “delete” to confirm',i),h('div',{class:'btns'},b)));
 }
 })();

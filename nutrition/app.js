@@ -135,7 +135,11 @@ function route(){
   view.enter?.(...parseHash().slice(1));
   if(document.activeElement===document.body||!document.activeElement)$('main').focus({preventScroll:true});
 }
-const refresh=()=>{notice();if(!view)return;if(view.update)view.update();else draw(true)};
+let late=false;
+const typing=()=>{const a=document.activeElement;return a&&$('main').contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea')&&a.value!==''};
+const refresh=(_,remote)=>{notice();if(!view)return;
+  if(remote===true&&typing()){late=true;return} // a change from elsewhere must not wipe what is being typed
+  late=false;if(view.update)view.update();else draw(true)};
 const go=hash=>{if(location.hash===hash)route();else location.hash=hash};
 
 function notice(){
@@ -158,7 +162,9 @@ function start(){
   App.off=OFF.create({fetch:(...a)=>fetch(...a),now:()=>Date.now(),storage:safeStorage()});
   Store.on(refresh);
   addEventListener('hashchange',route);
+  $('main').addEventListener('focusout',()=>setTimeout(()=>{if(late&&!typing())refresh()},300));
   if(!location.hash&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)history.replaceState(null,'','#setup');
+  Syncing.start();
   notice();route();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.().catch(()=>{})}catch{}

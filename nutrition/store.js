@@ -35,10 +35,10 @@ function write(next){
   try{localStorage.setItem(KEY,text)}
   catch(e){const x=new Error('full');x.code='full';throw x}
 }
-function emit(){for(const f of listeners)f(state)}
-function put(prev,next,undoable){
+function emit(remote){for(const f of listeners)f(state,remote)} // remote: changed by another tab or device, not by the person here
+function put(prev,next,undoable,remote){
   if(!(next.rev>prev.rev))next={...next,rev:prev.rev+1};
-  write(next);state=next;undo=undoable?{state:prev,rev:next.rev}:null;emit();
+  write(next);state=next;undo=undoable?{state:prev,rev:next.rev}:null;emit(remote);
 }
 
 const Store={
@@ -59,11 +59,12 @@ const Store={
   undo(){
     const cur=load();
     if(!undo||undo.rev!==cur.rev){undo=null;state=cur;emit();return false}
-    put(cur,{...undo.state,rev:cur.rev+1},false);return true;
+    put(cur,Sync.revert(cur,undo.state,Date.now()),false);return true; // not simply the old state: other devices must understand it
   },
   replace(next){const prev=load();put(prev,next,true)}, // import of a backup
+  merge(next){put(load(),next,false,true)}, // from another device; not undoable
   wipe(){put(load(),empty(),false)},
 };
-addEventListener('storage',e=>{if(e.key===KEY||e.key===null){state=load();emit()}});
+addEventListener('storage',e=>{if(e.key===KEY||e.key===null){state=load();emit(true)}});
 window.Store=Store;
 })();

@@ -48,7 +48,7 @@ const server=http.createServer((q,r)=>{
   });
   const page=await ctx.newPage();page.setDefaultTimeout(8000);
   page.on('pageerror',e=>errors.push('page: '+e.message));
-  page.on('console',m=>{if(m.type()==='error'&&!/status of (404|503)|ERR_INTERNET_DISCONNECTED/.test(m.text()))errors.push('console: '+m.text())});
+  page.on('console',m=>{if(m.type()==='error'&&!/status of (404|503)|ERR_INTERNET_DISCONNECTED|ERR_FAILED/.test(m.text()))errors.push('console: '+m.text())});
   const b=(name,o={})=>page.getByRole('button',{name,exact:true,...o});
   const top=()=>page.locator('.back').last();
   const pick=name=>top().getByRole('radio',{name,exact:true}).check();
@@ -191,7 +191,7 @@ const server=http.createServer((q,r)=>{
     const slip=(day,...items)=>['BILLA','Testgasse 1','',...items.map(([n,p])=>/^\d/.test(p)?line(n,p):n),line('SUMME EUR',(items.reduce((a,[,p])=>a+Math.round(parseFloat(p.replace(',','.'))*100||0),0)/100).toFixed(2).replace('.',',')),line('BANKOMAT','99,99'),`Datum: ${day}  Zeit: 17:42`];
     const day=n=>page.evaluate(n=>{const [y,m,d]=KN.addDays(KN.ymd(new Date()),n).split('-');return `${d}.${m}.${y}`},n);
     const give=(...f)=>page.locator('.ways input[type=file]').setInputFiles(f.map(([name,buffer])=>({name,mimeType:'application/pdf',buffer})));
-    const stockOf=(s,re)=>Object.values(s.lots).filter(l=>re.test(l.name)).map(l=>[Object.values(s.moves).filter(m=>m.lotId===l.id).reduce((a,m)=>a+m.q,0),l.unit,!!l.foodId,l.loc]);
+    const stockOf=(s,re)=>Object.values(s.lots).filter(l=>re.test(l.name)).map(l=>[Object.values(s.moves).filter(m=>m.lotId===l.id).reduce((a,m)=>a+m.q,0),l.unit,!!l.foodId,l.loc]).filter(x=>x[0]>.001); // undone stock stays as a record at zero
     let first;
     await step('PDF receipt: review, correct, pantry and spending, one undo',async()=>{
       first=await pdf(slip(await day(-1),['KICHERERB. 400G 2 x 0,89','1,78 A'],['SAUERRAHM 250G','1,19 A'],['TK ERBSEN 450G','1,99 A'],['TRAGETASCHE','0,25 B'],['BANANEN','1,60 A']));
@@ -205,7 +205,7 @@ const server=http.createServer((q,r)=>{
       await b('Add 4 items to the pantry').click();await toast('4 items in the pantry');await page.waitForURL(/#pantry$/);await shot('pantry-after-receipt');
       let s=await state();assert.deepEqual(stockOf(s,/KICHERERB/),[[800,'g',false,'pantry']]);assert.equal(stockOf(s,/SAUERRAHM/)[0][3],'fridge');assert.equal(stockOf(s,/ERBSEN/)[0][3],'freezer');assert.equal(stockOf(s,/TRAGE/).length,0);
       const cents=s=>Object.values(s.buys).filter(b=>b.rid).reduce((a,b)=>a+b.cents,0);assert.equal(cents(s),681);assert.ok(Object.values(s.buys).filter(b=>b.rid).every(b=>b.store==='Billa'));
-      await b('Undo').click();await toast('Undone');s=await state();assert.equal(cents(s),0);assert.equal(Object.keys(s.lots).length,Object.keys(n0.lots).length);
+      await b('Undo').click();await toast('Undone');s=await state();assert.equal(cents(s),0);const full=s=>{const m={};for(const x of Object.values(s.moves))m[x.lotId]=(m[x.lotId]||0)+x.q;return Object.keys(m).filter(k=>m[k]>.001).sort()};assert.deepEqual(full(s),full(n0));
       await go('#receipt');await give(['billa.pdf',first]);await b('Add 4 items to the pantry').click();await toast('in the pantry');
     });
     await step('the same receipt twice; protected, empty and wrong files are said plainly',async()=>{
@@ -289,6 +289,24 @@ const server=http.createServer((q,r)=>{
     });
     await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
     let file;
+    await step('sync: refuses other addresses, sends, receives, undo stays undone, off again',async()=>{
+      const K='k'.repeat(64),U='https://script.google.com/macros/s/TEST/exec';let rev=0,data=null,down=false,bad=0;
+      await ctx.route('https://script.google.com/**',r=>{const q=JSON.parse(r.request().postData());if(down)return r.abort();
+        const out=q.key!==K?(bad++,{ok:false,code:'key'}):q.op==='get'?(q.rev===rev?{ok:true,rev,same:true}:{ok:true,rev,data}):q.base!==rev?{ok:false,code:'conflict',rev,data}:(data=q.data,{ok:true,rev:++rev});
+        return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(out)})});
+      const on=async(u,k)=>{await page.getByLabel('Address of the web app').fill(u);await page.getByLabel('Key').fill(k);await b('Switch on').click()};
+      await go('#more/sync');await on('https://example.com/exec',K);await page.getByText('The address starts with').waitFor();
+      await on(U,'x'.repeat(40));await page.locator('.syncline',{hasText:'The key is not right'}).waitFor();assert.ok(bad);await b('Switch off on this device').click();
+      await on(U,K);await page.locator('.syncline',{hasText:/^Synced \d/}).waitFor();await shot('sync');assert.ok(!data.includes(K));
+      const names=()=>Object.values(JSON.parse(data).state.shop).map(i=>i.name),until=async f=>{for(let i=0;i<40&&!f();i++)await page.waitForTimeout(100);assert.ok(f())};
+      await go('#shopping');const q=page.getByLabel('Add to the list');await q.fill('Kapern');await page.keyboard.press('Enter');await until(()=>names().includes('Kapern'));
+      await b('Undo').click();await until(()=>!names().includes('Kapern'));
+      const f=JSON.parse(data),at=Date.now();f.state.shop.other={id:'other',name:'Vom Laptop',foodId:null,q:null,u:'pc',aisle:'',need:[],src:'me',checked:false,bought:false,at,up:at};data=JSON.stringify(f);rev++;
+      await q.fill('halb getippt');await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForFunction(()=>Store.state.shop.other);assert.equal(await q.inputValue(),'halb getippt');
+      await q.fill('');await q.blur();await page.getByText('Vom Laptop').waitFor();assert.ok(!names().includes('Kapern'));
+      down=true;await page.evaluate(()=>dispatchEvent(new Event('online')));await go('#more');await page.getByText('Google could not be reached').first().waitFor();down=false;
+      await go('#more/sync');await b('Switch off on this device').click();assert.equal(await page.evaluate(()=>localStorage.getItem('kogsnutrition-sync')),null);
+    });
     await step('backup, wipe, import; the same file again changes nothing',async()=>{
       await go('#more');await shot('more');await go('#more/backup');await shot('backup');
       const [d]=await Promise.all([page.waitForEvent('download'),b('Save the file').click()]);file=await d.path();await toast('Backup saved');
@@ -321,7 +339,7 @@ const server=http.createServer((q,r)=>{
       const id=Object.keys((await state()).recipes)[0];
       for(const [w,hh] of [[320,640],[390,844],[1280,800]]){
         await page.setViewportSize({width:w,height:hh});
-        for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/recipes','more/about','more/reader','receipt','setup']){
+        for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/sync','more/recipes','more/about','more/reader','receipt','setup']){
           await go('#'+r);await page.waitForTimeout(80);
           if(await page.locator('.back').count())await page.keyboard.press('Escape');
           const x=await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>2&&b.height>2&&b.right>innerWidth+1&&!e.closest('.stage')&&!e.closest('.vh')&&!e.parentElement.closest('.cats,.chips,.tabs')}).map(e=>e.tagName+'.'+e.className).slice(0,3));

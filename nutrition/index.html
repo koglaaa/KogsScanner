@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <title>KogsNutrition</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://world.openfoodfacts.org https://search.openfoodfacts.org; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://world.openfoodfacts.org https://search.openfoodfacts.org https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Scan food, keep track of the pantry, cook from it and log what was eaten.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -74,6 +74,7 @@
 <script src="core.js"></script>
 <script src="receipt.js"></script>
 <script src="off.js"></script>
+<script src="sync.js"></script>
 <script src="store.js"></script>
 <script src="scan.js"></script>
 <script src="app.js"></script>
@@ -88,6 +89,7 @@
 <script src="views/shopping.js"></script>
 <script src="views/week.js"></script>
 <script src="views/setup.js"></script>
+<script src="views/syncing.js"></script>
 <script src="views/more.js"></script>
 <script src="boot.js"></script>
 </body></html>

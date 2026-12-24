@@ -34,7 +34,7 @@ const GO={review:'#pantry/dates',portions:'#pantry',backup:'#more/backup',pantry
 const LEAD={blocked:'stop',soon:'alert',portions:'pot',backup:'copy',pantry:'pantry',rhythm:'cook'};
 const USE={blocked:'pantry',soon:'pantry',pantry:'pantry',portions:'cook',rhythm:'cook'};
 function hints(){
-  const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
+  const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   if(!list.length)return null;
   return panel({title:'Worth a look'},list.map(x=>{
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');

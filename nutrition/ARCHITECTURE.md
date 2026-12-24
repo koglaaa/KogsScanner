@@ -108,3 +108,8 @@ Receipts fill the pantry; barcodes are mainly for cooking. An item bought in **2
 - `samples.js` (Samples): `foods()` and `recipes()` with fixed ids (`off:…`, `sample:…`). Values come from the Open Food Facts export of 24.12.2026 and USDA SR28. They are added only on a tap, as one undoable step; adding them twice replaces the same records.
 - `receipt.add` rows may carry `printed`, the name on the receipt. If the name was corrected, a second mark with `as` = corrected name is kept, so the next receipt is recognised. `mark.link` also updates those marks.
 - Look: white ground, rounded cards, one green, Poppins. Pastel discs (`.disc .t-<key>`) mark only departments and meals; tokens stand at the top of `style.css`. Solid icons are Phosphor Icons (MIT) in the sprite of `index.html`.
+
+## Sync (off until an address and a key are entered)
+- `sync.js` is a copy of the shared KRG Sync client; `views/syncing.js` holds settings, timing and the page More > Sync. Address and key live only in localStorage `kogsnutrition-sync`: never in the state, the backup file or this repository.
+- `Store.merge` saves what came from elsewhere without undo; listeners get `remote = true`, and a redraw waits while someone is typing.
+- Undo always saves `Sync.revert(…)`: tombstones, new dates and opposite stock moves, so other devices follow. Every new table must be added to `TABLES` in `sync.js` too.
