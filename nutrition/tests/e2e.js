@@ -226,6 +226,10 @@ const server=http.createServer((q,r)=>{
       await ctx.grantPermissions(['clipboard-read','clipboard-write','camera']);await page.evaluate(t=>navigator.clipboard.writeText(t),haul);
       await b('Paste').click();await page.getByText('Groceries in the photo').waitFor();await shot('haul-review');await b('Add 2 items to the pantry').click();await toast('2 items in the pantry');
       const s=await state();assert.equal(Object.keys(s.buys).length,n);assert.deepEqual(stockOf(s,/Paprika/),[[3,'pc',false,'pantry']]);assert.equal(stockOf(s,/Naturjoghurt <b>/)[0][3],'fridge');
+      // the reader hands the list over in the address: checked first, nothing saved, gone from the address
+      const before=JSON.stringify(await state());await go('#receipt/'+encodeURIComponent(haul));await page.getByText('Groceries in the photo').waitFor();
+      assert.equal(await page.evaluate(()=>location.hash),'#receipt');assert.equal(JSON.stringify(await state()),before);
+      await go('#receipt/'+encodeURIComponent(haul));await toast('Finish this receipt first');await page.getByRole('button',{name:'Discard'}).click();
       await go('#receipt');await page.getByLabel('Text of the receipt').fill(haul.slice(0,60));await b('Read this text').click();await page.getByText('not complete').waitFor();
     });
     await step('second purchase makes a standard item; a scan links it; the next receipt knows the values',async()=>{

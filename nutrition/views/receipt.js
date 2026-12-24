@@ -81,7 +81,7 @@ function ways(){
         panel({title:'PDF from the shop'},h('div',{class:'pbody stack'},h('p',null,'From the app or your account at the shop. The file stays on this device.'),
           h('div',{class:'btns'},h('label',{class:'btn main'+(busy?' off':'')},busy?(total>1?`Reading ${done} of ${total}…`:'Reading…'):'Choose PDF files',file)),h('p',{class:'note onlywide'},'You can also drop files anywhere on this page.'))),
         panel(null,row({title:'Photo of a receipt or your groceries',lead:icon('camera'),key:'reader',
-          sub:link?'Opens your reader page in Claude. Copy the result there, then paste it here.':'Needs the link to your reader page in Claude. Tap to set it.',
+          sub:link?'Opens your reader page in Claude. It hands the list over to this page to check.':'Needs the link to your reader page in Claude. Tap to set it.',
           ...(link?{href:link}:{href:'#more/reader'})}))),
       panel({title:'Copied text'},h('div',{class:'pbody stack'},h('p',null,'From the photo reader, an e-mail, or the text your iPhone finds in a photo.'),area,h('div',{class:'btns'},use,paste)))));
 }
@@ -191,7 +191,14 @@ Views.receipt={
     return{title:t,plain:true,head:[back,h('h1',null,t,cur&&total>1&&h('small',{class:'soft'},` ${done} of ${total}`))],
       actions:cur?[txt(queue.length?'Skip':'Discard',discard,{key:'discard'})]:[],body:cur?review():ways()};
   },
-  enter(){document.addEventListener('dragover',over);document.addEventListener('drop',drop)},
+  enter(handed){
+    // the photo reader can hand its list over in the address; it is taken out of there at once, and nothing is saved before the check
+    if(handed?.startsWith('KN1 ')){
+      history.replaceState(null,'','#receipt');
+      if(cur||busy)toast('Finish this receipt first, then read the photo list again');else read([{text:handed}]);
+    }
+    document.addEventListener('dragover',over);document.addEventListener('drop',drop);
+  },
   update(){if(cur&&cur.rid&&!cur.again)cur.again=KN.hasReceipt(P.st(),cur.rid);App.redraw()},
   leave(){document.removeEventListener('dragover',over);document.removeEventListener('drop',drop);said=[];if(busy){turn++;busy=false;queue=[];total=done=0}}
 };
