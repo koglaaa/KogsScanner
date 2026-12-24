@@ -138,7 +138,7 @@ function route(){
   cur=name;curHash=loc.hash;const other=!!view&&view!==Views[name];view=Views[name];nav();draw(false);scrollTo(0,0);
   // another page comes in softly where it stands; nothing moves
   if(other&&!matchMedia('(prefers-reduced-motion: reduce)').matches)$('main').animate?.([{opacity:.25},{opacity:1}],{duration:180,easing:'ease-out'});
-  view.enter?.(...parseHash().slice(1));
+  view.enter?.(...parseHash().slice(1));HOST?.at();
   if(document.activeElement===document.body||!document.activeElement)$('main').focus({preventScroll:true});
 }
 let late=false;
@@ -175,6 +175,8 @@ function start(){
   Pictures.on(remote=>{if(view===Views.cook)refresh(null,remote)});
   Pictures.start().then(()=>Pictures.tidy(Store.state)).then(Syncing.start);
   notice();route();
+  // what is missing for the meals of the week, sent from Meal planning
+  HOST?.on('add',m=>{const r=run({t:'shop.add',items:m.items},{});if(r?.ids)HOST.send({op:'added',arg:r.ids.length})});
   if(!HOST&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.().catch(()=>{})}catch{}
   // a new day while the page stays open

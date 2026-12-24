@@ -1,7 +1,7 @@
 // Morrow Table inside Morrow. Morrow shows this app in a sandboxed frame that has no storage and no network of its own.
 // This file, loaded first and only there, stands in for both: storage is a copy that Morrow keeps, everything else is a
 // request to Morrow. The app itself does not change; where it must behave differently it asks `window.HOST`.
-//   window.MORROW = {store: {key: text}, sync, dark, hash, photos}   set by Morrow before this file
+//   window.MORROW = {store: {key: text}, sync, dark, hash, photos, tabs}   set by Morrow before this file
 //   HOST.ask(op, arg) -> promise, rejects with {code}
 (function(){'use strict';
 const boot=window.MORROW||{},waiting=new Map(),heard={};
@@ -17,14 +17,18 @@ function shelf(first,tell){
 const local=shelf(boot.store||{},(k,v)=>send({op:'store',arg:{k,v}}));
 Object.defineProperty(window,'localStorage',{value:local});
 Object.defineProperty(window,'sessionStorage',{value:shelf({},()=>{})});
+const tabs=on=>document.documentElement.toggleAttribute('data-tabs',!!on);tabs(boot.tabs);
 const theme=dark=>document.documentElement.dataset.theme=dark?'dark':'light';theme(boot.dark);
 const loc={get hash(){return hash},set hash(h){h=h&&h[0]!=='#'?'#'+h:h;if(h===hash)return;hash=h;dispatchEvent(new Event('hashchange'))},
   // changes the address without opening the page again
-  swap(h){hash=h}};
+  swap(h){hash=h;at()}};
+// the tabs of Morrow show which page is open
+const at=()=>send({op:'at',arg:hash});
 addEventListener('message',e=>{
   const m=e.data;if(e.source!==parent||!m||m.table!==1)return;
   if(m.id){const w=waiting.get(m.id);waiting.delete(m.id);if(w)m.ok?w.yes(m.value):w.no(Object.assign(new Error(m.text||m.code||'error'),{code:m.code||'error',say:m.text||''}));return}
   if(m.say==='theme')theme(m.dark);
+  else if(m.say==='tabs')tabs(m.on);
   else if(m.say==='go')App.go(m.hash);
   else if(m.say==='stored'){local.take(m.k,m.v);dispatchEvent(Object.assign(new Event('storage'),{key:m.k}))}
   else heard[m.say]?.(m);
@@ -40,6 +44,6 @@ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.
 const run=(text,module)=>new Promise((yes,no)=>{const s=document.createElement('script');if(module)s.type='module';s.textContent=text;
   if(module){const k='ran'+(++n);window[k]=()=>{delete window[k];yes()};s.textContent+=`\n;window.${k}();`}
   s.onerror=()=>no(new Error('load'));document.head.append(s);if(!module)yes();else setTimeout(()=>no(new Error('load')),20000)});
-window.HOST={ask,send,loc,sync:!!boot.sync,photos:!!boot.photos,on:(say,f)=>{heard[say]=f},
+window.HOST={ask,send,loc,at,sync:!!boot.sync,photos:!!boot.photos,on:(say,f)=>{heard[say]=f},
   load:async(name,module)=>{for(const text of await ask('file',name))await run(text,module)}};
 })();
