@@ -4,7 +4,6 @@ const {h,icon,today}=App;
 
 const MEAL={breakfast:'Breakfast',lunch:'Lunch',dinner:'Dinner',snack:'Snack'};
 const LOC={pantry:'Cupboard',fridge:'Fridge',freezer:'Freezer'};
-const AISLES=['Fruit & veg','Bread','Chilled','Meat & fish','Frozen','Dry goods','Sauces & spices','Drinks','Household'];
 const NUT={kcal:['Energy','kcal',0],fat:['Fat','g',1],sat:['of which saturates','g',1],carb:['Carbohydrate','g',1],sugar:['of which sugars','g',1],fibre:['Fibre','g',1],protein:['Protein','g',1],salt:['Salt','g',2]};
 const MACROS=['kcal','protein','carb','fat'];
 const SHORT={kcal:'kcal',protein:'Protein',carb:'Carbs',fat:'Fat'};
@@ -62,9 +61,14 @@ function status(s){ // date state in words and a symbol
 const mealNow=()=>{const t=new Date().getHours()+new Date().getMinutes()/60;return t<10.5?'breakfast':t>=11&&t<14.5?'lunch':t>=17.5&&t<22?'dinner':'snack'};
 
 // ---- panel and row ----
+// a round pastel mark: a department (d-…) or a meal (m-…)
+const disc=(key,kind='d')=>h('span',{class:'disc t-'+key},icon(kind+'-'+key));
+const deptOf=(i,...names)=>{const f=food(i.foodId);return Depts.of(i.aisle||f?.aisle||'',i.name||i.n||'',f?.name,f?.de,...names)};
+const deptDisc=d=>disc(Depts.key(d));
+const search=el=>h('div',{class:'searchbar'},icon('search'),el);
 function panel(head,...rows){
   const kids=rows.flat(9).filter(Boolean);
-  return h('section',{class:'panel'},head&&h('div',{class:'phead'},h('h2',null,head.title),head.fig,head.action),
+  return h('section',{class:'panel'},head&&h('div',{class:'phead'},head.lead,h('h2',null,head.title),head.fig,head.action),
     kids.some(k=>k.classList?.contains('row'))&&kids.every(k=>k.classList?.contains('row'))?h('div',{class:'rows'},kids):kids);
 }
 function row({title,sub,fig,lead,onclick,href,after,done,key,label}){
@@ -145,7 +149,7 @@ function stepper({value,min=1,max=99,step=1,label,onchange}){
   const api={value,set,el:h('div',{class:'stepper',role:'group','aria-label':label},dn,o,up)};
   return api;
 }
-const aislePick=v=>{const list=[...new Set([...AISLES,...Object.values(st().shop).map(i=>i.aisle),v])].filter(Boolean);
+const aislePick=v=>{const list=[...new Set([...Depts.NAMES,...Object.values(st().shop).map(i=>Depts.of(i.aisle)),v])].filter(Boolean);
   const s=h('select',{class:'in'},h('option',{value:''},'Other'),list.map(a=>h('option',{value:a},a)));s.value=v||'';return s};
 
 // ---- nutrition label ----
@@ -159,7 +163,7 @@ function label(cols,{keys=KN.NKEYS,unknown='No value',targets}={}){
     (cols.length>1||cols[0].head)&&h('thead',null,h('tr',null,h('th',{scope:'col'},h('span',{class:'vh'},'Nutrient')),cols.map(c=>h('th',{scope:'col'},c.head)),tg&&h('th',{scope:'col'},'Own value'))),
     h('tbody',null,keys.map(k=>h('tr',{class:NUT[k][0].startsWith('of')?'sub':null},h('th',{scope:'row'},NUT[k][0],many&&h('span',{class:'soft'},' '+NUT[k][1])),cols.map(c=>cell(k,c.sum[k])),tg&&h('td',null,tg[k]!=null?[nval(k,tg[k]),h('small',null,' '+NUT[k][1])]:'')))));
 }
-const strip=(sum)=>h('dl',{class:'strip'},MACROS.map(k=>h('div',null,h('dt',null,SHORT[k]),h('dd',null,h('span',{class:'al'},partial(sum[k])?'at least':''),sum[k].v===null?'–':[nval(k,sum[k].v),k!=='kcal'&&h('small',null,' g')]))));
+const strip=(sum,plain)=>h('dl',{class:'strip'},MACROS.map(k=>h('div',null,h('dt',null,SHORT[k]),h('dd',null,!plain&&h('span',{class:'al'},partial(sum[k])?'at least':''),sum[k].v===null?'–':[nval(k,sum[k].v),k!=='kcal'&&h('small',null,' g')]))));
 
 const sourceLine=f=>f.src?.p==='off'?`Open Food Facts, read ${dshort(KN.ymd(f.src.at))}${f.edited?', corrected by you':''}`
   :f.src?.p==='usda'?'USDA SR28, average values for the raw food':`Entered by you ${dshort(KN.ymd(f.src?.at||f.at||Date.now()))}`;
@@ -179,6 +183,6 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
   setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
 
-window.P={MEAL,LOC,AISLES,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
+window.P={disc,deptOf,deptDisc,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();

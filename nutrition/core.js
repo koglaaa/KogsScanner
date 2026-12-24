@@ -607,7 +607,10 @@ function addRow(tx, row, head) {
   const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d }).id : null;
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
-    putMark(tx, name, { foodId, one: oneOf(food, given, u, n, old?.one || null), loc, stock: !!row.stock });
+    const known = { foodId, one: oneOf(food, given, u, n, old?.one || null), loc, stock: !!row.stock };
+    putMark(tx, name, known);
+    // the shop prints the same name next time, also when it was corrected here
+    if (row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { ...known, as: name });
   }
   return { buyId, lotId };
 }
@@ -658,6 +661,8 @@ const OPS = {
     for (const buy of buys) tx.update('buys', buy, { foodId: food.id });
     const old = markOf(tx.state, name);
     putMark(tx, name, { foodId: food.id, ...(old || !lots.length ? {} : { loc: lots[lots.length - 1].loc }) });
+    // names the shop prints for the same thing
+    for (const m of Object.values(tx.state.marks)) if (m.as && markId(m.as) === id) tx.update('marks', m, { foodId: food.id });
     return { lots: lots.map(l => l.id), buys: buys.map(b => b.id) };
   },
   'mark.unlink'(tx, { name }) {
@@ -1043,14 +1048,15 @@ function standardFor(state, food) {
 
 /* ---------- shopping text and hints ---------- */
 
-function shopText(state) {
+// deptOf(item) names the department and order sorts the names; without them the stored name counts.
+function shopText(state, deptOf = i => i.aisle, order = (a, b) => a.localeCompare(b)) {
   const aisles = new Map();
   for (const i of Object.values(state.shop).filter(i => !i.checked && !i.bought)) {
-    const aisle = i.aisle || 'Other';
+    const aisle = deptOf(i) || 'Other';
     const amount = i.q === null ? '' : ` ${fmt(i.q)} ${i.u}`;
     aisles.set(aisle, [...(aisles.get(aisle) || []), `- ${i.name}${amount}`]);
   }
-  return [...aisles].sort((a, b) => a[0].localeCompare(b[0])).map(([a, lines]) => `${a}\n${lines.join('\n')}`).join('\n\n');
+  return [...aisles].sort((a, b) => order(a[0], b[0])).map(([a, lines]) => `${a}\n${lines.join('\n')}`).join('\n\n');
 }
 
 const dayNumber = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d) / 864e5; };

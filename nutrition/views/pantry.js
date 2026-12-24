@@ -2,14 +2,14 @@
 (function(){'use strict';
 const {h,icon,sheet,run,closeAll,Views,go}=App;
 const {btn,txt,ib,row,panel,input,choice,amount}=P;
-let filter='all',query='',list=null;
+let filter='all',query='',dept='',list=null;
 
-const line=s=>row({title:s.lot.name,sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,s.lot.unit),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
+const line=s=>row({title:s.lot.name,lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,s.lot.unit),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
 function groups(){
   const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
-  const hit=all.filter(s=>words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
+  const hit=all.filter(s=>(!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept)&&words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
   if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. One receipt fills it: the PDF from the shop’s app, or a photo of the receipt or of your groceries.',h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn',href:'#scan'},icon('scan'),'Scan a product'),btn('Find by name',add))));
-  if(!hit.length)return h('p',{class:'soft'},`Nothing here matches “${query}”.`);
+  if(!hit.length)return h('p',{class:'soft'},query?`Nothing here matches “${query}”.`:'Nothing here.');
   if(filter==='dates'){
     const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
     return h('div',{class:'cols c2'},d.length?panel({title:'Dates to look at'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'Without a date'},rest.map(line)));
@@ -26,12 +26,15 @@ Views.pantry={
   render(arg){
     if(arg==='dates'){filter='dates';history.replaceState(null,'','#pantry')}
     list=h('div');
+    const depts=[...new Set(KN.stock(P.st(),App.today()).filter(s=>s.lot.kind!=='batch').map(s=>P.deptOf(s.lot)||'Other'))].sort(Depts.order);if(!depts.includes(dept))dept='';
+    const cats=depts.length>1&&h('div',{class:'cats',role:'group','aria-label':'Departments'},depts.map(d=>{const b=h('button',{type:'button',class:'cat','aria-pressed':String(dept===d),key:'d-'+d,onclick:()=>{
+      dept=dept===d?'':d;cats.querySelectorAll('.cat').forEach(x=>x.setAttribute('aria-pressed',String(x===b&&!!dept)));list.replaceChildren(groups())}},P.deptDisc(d),h('span',null,d));return b}));
     const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();list.replaceChildren(groups())}});
     const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;list.replaceChildren(groups())}});
     list.append(groups());
-    return{title:'Pantry',actions:[KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack'},h('div',{class:'cols c2'},q,c.el),list)};
+    return{title:'Pantry',actions:[KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack'},h('div',{class:'cols c2'},P.search(q),c.el),cats,list)};
   },
-  leave(){query='';filter='all'}
+  leave(){query='';filter='all';dept=''}
 };
 
 // ---- one item ----

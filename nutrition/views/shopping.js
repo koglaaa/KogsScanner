@@ -1,4 +1,4 @@
-// Shopping: one list by aisle. Ticking only ticks; "Bought" records the purchase and fills the pantry.
+// Shopping: one list by department. Ticking only ticks; "Bought" records the purchase and fills the pantry.
 (function(){'use strict';
 const {h,icon,sheet,run,closeAll,Views}=App;
 const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
@@ -14,6 +14,7 @@ function parseLine(t){
   return{name:t,q:null,u:null};
 }
 const weekMoney=()=>{const w=KN.week(P.st(),KN.monday(App.today())),b=P.num(P.prof().budget);return `${P.eur(w.spentCents)}${b?' of '+P.eur(b*100):''} spent this week`};
+// a department chosen before for the same name; otherwise the list guesses from the name
 const aisleOf=n=>{const k=n.toLowerCase(),old=Object.values(P.st().shop).find(i=>i.name.toLowerCase()===k&&i.aisle);return old?.aisle||KN.searchLocal(P.st(),n,1).find(f=>f.name.toLowerCase()===k)?.aisle||''};
 
 Views.shopping={
@@ -23,10 +24,10 @@ Views.shopping={
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;q.value='';run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'})};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
       h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Record what I bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
-    const aisles=[...P.AISLES,...new Set(open.map(i=>i.aisle).filter(a=>a&&!P.AISLES.includes(a))),''];
-    const groups=aisles.map(a=>[a,open.filter(i=>(i.aisle||'')===a)]).filter(x=>x[1].length).map(([a,l])=>panel({title:a||'Other'},l.map(item)));
+    const by=new Map();for(const i of open){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}
+    const groups=[...by].sort((a,b)=>Depts.order(a[0],b[0])).map(([d,l])=>panel({title:d||'Other',lead:P.deptDisc(d)},l.map(item)));
     const bought=got.length>0&&panel({title:'Bought',action:txt('Clear',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})},got.map(i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true})));
-    return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share',()=>P.shareText('Shopping list',KN.shopText(P.st())),{key:'share'})].filter(Boolean),
+    return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean),
       body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty('The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought))};
   }};
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
@@ -45,9 +46,9 @@ function item(i){
 const unitList=(f,u)=>{const l=f?P.unitsFor(f,{stock:true}):P.unitsFor(null);return l.some(x=>x[0]===u)||!u?l:[...l,[u,u]]};
 function itemSheet(id){
   const i=P.st().shop[id];if(!i)return;
-  const s=sheet({title:i.name}),name=input({value:i.name}),aisle=P.aislePick(i.aisle),f=P.food(i.foodId);
+  const s=sheet({title:i.name}),name=input({value:i.name}),aisle=P.aislePick(P.deptOf(i)),f=P.food(i.foodId);
   const a=amount({food:f,units:unitList(f,i.u),q:i.q,u:i.u||'pc',result:q=>q===null?'No amount: buy as needed.':f?Food.stockText(f):''});
-  s.body(h('div',{class:'stack'},field('Name',name),a.el,field('Aisle',aisle),
+  s.body(h('div',{class:'stack'},field('Name',name),a.el,field('Department',aisle),
     h('div',{class:'btns'},btn('Remove from the list',()=>{if(run({t:'shop.del',itemId:id},{say:i.name+' removed',sheet:s}))s.close()},'red'),btn('Bought',()=>{s.close();record([id])}))));
   s.foot(btn('Save',()=>{
     const g=a.get();if(a.input.value.trim()&&!g)return s.error('Enter an amount above 0, or leave it empty.');
@@ -70,7 +71,7 @@ function record(ids){
     const where=choice({label:'Shop',options:[...new Set([...mine,store].filter(Boolean)),''].map(x=>[x,x||'Other']),value:store});
     const last=Object.values(P.st().lots).filter(l=>i.foodId?l.foodId===i.foodId:l.name===i.name).sort((x,y)=>y.at-x.at)[0];
     const inP=h('input',{type:'checkbox',checked:true,onchange:()=>{box.querySelectorAll('input').forEach(x=>x.disabled=!inP.checked)}});
-    const loc=P.place(last?.loc||(i.aisle==='Frozen'?'freezer':['Chilled','Meat & fish'].includes(i.aisle)?'fridge':'pantry')),date=P.dateForm(null),box=h('div',{class:'stack'},loc.el,date.el);
+    const loc=P.place(last?.loc||Depts.place(P.deptOf(i))),date=P.dateForm(null),box=h('div',{class:'stack'},loc.el,date.el);
     const link=btn(f?'Values: '+f.name:'Link a food for its values',()=>Food.pickFood(`Which food is “${i.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get();a=make();if(g&&unitList(f).some(y=>y[0]===g.u))a.set(g.q,g.u);abox.replaceChildren(a.el);link.textContent='Values: '+f.name}));
     s.body(h('div',{class:'stack'},abox,h('div',{class:'two'},field('Price',price,'optional'),field('Day',day)),where.el,
       h('label',{class:'checkline'},inP,h('b',null,'Put it in the pantry')),box,h('div',{class:'btns'},link)));

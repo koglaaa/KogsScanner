@@ -446,10 +446,10 @@ function propose(state, parsed) {
     const one = it.q !== null ? { q: it.q, u: it.u } : mark?.one || null;
     const amount = one ? { q: r3(one.q * it.count), u: one.u } : { q: it.count, u: 'pc' };
     const wanted = open.find(i => !settled.has(i.id) &&
-      ((food && i.foodId === food.id) || KN.markId(i.name) === key || (food && KN.markId(i.name) === KN.markId(food.name))));
+      ((food && i.foodId === food.id) || KN.markId(i.name) === key || (mark?.as && KN.markId(i.name) === KN.markId(mark.as)) || (food && KN.markId(i.name) === KN.markId(food.name))));
     if (wanted) settled.add(wanted.id);
     return {
-      ...it, key, stock: mark ? mark.stock : it.food, foodId: food ? food.id : null, food, amount,
+      ...it, name: mark?.as || it.name, printed: it.name, key, stock: mark ? mark.stock : it.food, foodId: food ? food.id : null, food, amount,
       loc: mark ? mark.loc : it.loc, itemId: wanted ? wanted.id : null, known: !!(mark || food)
     };
   });

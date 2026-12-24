@@ -139,7 +139,7 @@ function stockForm(s,f,ctx){
     if(q===null)return 'Enter an amount.';
     const b=KN.toBase(f,q,u);return b&&u!==b.u?`${P.qty(q,u)} = ${P.qty(b.q,b.u)}`:b?P.qty(q,u):`${P.qty(q,u)}, counted without a weight`}});
   if(f.kind==='generic'&&!f.pack)a.set(500,f.per);
-  const loc=P.place(last?.loc||(f.aisle==='Frozen'?'freezer':['Chilled','Meat & fish'].includes(f.aisle)?'fridge':'pantry')),date=P.dateForm(null);
+  const loc=P.place(last?.loc||Depts.place(Depts.of(f.aisle,f.name,f.de))),date=P.dateForm(null);
   return{el:h('div',{class:'stack'},h('p',{class:'soft'},stockText(f)),a.el,loc.el,date.el),
     foot:btn('Put in the pantry',()=>{
       const g=a.get();if(!g)return s.error('Enter an amount above 0.');
@@ -149,8 +149,8 @@ function stockForm(s,f,ctx){
 }
 function listForm(s,f,ctx){
   const a=amount({food:f,units:P.unitsFor(f,{stock:true}),q:1,u:'pack',result:q=>q===null?'Enter an amount.':stockText(f)});
-  const aisle=P.aislePick(f.aisle);
-  return{el:h('div',{class:'stack'},a.el,field('Aisle',aisle)),
+  const aisle=P.aislePick(Depts.of(f.aisle,f.name,f.de));
+  return{el:h('div',{class:'stack'},a.el,field('Department',aisle)),
     foot:btn('Put on the list',()=>{
       const g=a.get();if(!g)return s.error('Enter an amount above 0.');
       if(run({t:'shop.add',items:[{name:f.name,foodId:f.id,q:g.q,u:g.u,aisle:aisle.value,need:[],src:'me'}]},{say:'Added to the shopping list',sheet:s}))finish(ctx);
@@ -174,7 +174,7 @@ function fillForm(s,{food:f,code,ctx={},title,intro,preset='',warnings=[]}){
   const per=choice({label:'Values on the label are per',options:[['g','100 g'],['ml','100 ml']],value:old.per||'g',onchange:v=>[serv,piece].forEach(x=>x.querySelector('i').textContent=v)});
   const n={};for(const k of KN.NKEYS)n[k]=numIn(old.n?.[k],P.NUT[k][1]);
   const serv=numIn(old.serving?.q,old.per||'g'),piece=numIn(old.piece?.q,old.per||'g');
-  const aisle=P.aislePick(old.aisle);
+  const aisle=P.aislePick(Depts.of(old.aisle,old.name,old.de));
   const bad=(i,t)=>{i.setAttribute('aria-invalid','true');s.error(t);i.focus();return null};
   const save=()=>{
     s.box.querySelectorAll('[aria-invalid]').forEach(i=>i.removeAttribute('aria-invalid'));s.error('');
@@ -205,7 +205,7 @@ function fillForm(s,{food:f,code,ctx={},title,intro,preset='',warnings=[]}){
     h('p',{class:'note'},'Leave a value empty if the label does not show it.'),
     h('div',{class:'two'},KN.NKEYS.map(k=>field(P.NUT[k][0],n[k]))),
     h('div',{class:'two'},field('One serving',serv,'optional'),field('One piece',piece,'optional')),
-    field('Aisle in the shop',aisle),
+    field('Department in the shop',aisle),
     f&&P.st().foods[f.id]&&h('div',null,btn('Delete this food',()=>{if(run({t:'food.del',foodId:f.id},{say:f.name+' deleted',sheet:s}))closeAll()},'red')),
     h('button',{type:'submit',hidden:true})));
   s.foot(btn('Save',save,'main'));

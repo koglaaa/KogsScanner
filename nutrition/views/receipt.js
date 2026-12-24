@@ -172,7 +172,7 @@ function itemSheet(r,fresh){
 function save(){
   const {rows,p,rid}=cur,buy=isBuy(),n=rows.filter(r=>r.stock).length;
   const op={t:'receipt.add',rid,kind:p.kind,store:cur.store||null,d:cur.d,...(cur.again&&{again:true}),
-    rows:rows.map(r=>({name:r.name,cents:r.cents,count:r.count||1,q:r.q,u:r.u,stock:r.stock,foodId:r.foodId||null,loc:r.loc,...(r.stock&&{date:r.date}),itemId:r.itemId||null}))};
+    rows:rows.map(r=>({name:r.name,...(r.printed&&{printed:r.printed}),cents:r.cents,count:r.count||1,q:r.q,u:r.u,stock:r.stock,foodId:r.foodId||null,loc:r.loc,...(r.stock&&{date:r.date}),itemId:r.itemId||null}))};
   const more=queue.length;
   if(!run(op,{say:[n&&`${n} ${P.plural(n,'item')} in the pantry`,buy&&P.eur(Math.abs(sumOf()))+' spent'].filter(Boolean).join(', ')})){
     if(!cur.again&&rid&&KN.hasReceipt(P.st(),rid)){cur.again=true;App.redraw()}

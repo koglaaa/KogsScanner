@@ -23,10 +23,11 @@ function sumPanel(d,day){
   if(P.track()==='none')return null;
   const wide=h('div',{class:'onlywide'},panel({title:'Values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
   const tg=P.prof().targets||{},own=P.MACROS.filter(k=>tg[k]!=null).map(k=>`${P.nval(k,tg[k])} ${k==='kcal'?'kcal':'g '+P.SHORT[k].toLowerCase()}`);
-  const phone=h('section',{class:'panel onlyphone','aria-label':'Values of the day'},
-    day.logged?[P.strip(day.sum),h('div',{class:'pfoot'},h('span',{class:'rt'},P.gaps(day.sum)||(own.length?'Your own values: '+own.join(', '):`${day.sum.kcal.total} ${P.plural(day.sum.kcal.total,'entry','entries')}`)),
-      txt('Details',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}))]
-    :h('div',{class:'strip none'},h('p',{class:'soft'},'Nothing logged')));
+  const phone=h('section',{class:'hero onlyphone','aria-label':'Values of the day'},
+    h('div',{class:'top'},h('p',{class:'kc'},h('span',null,P.partial(day.sum.kcal)?'Eaten, at least':'Eaten'),h('b',null,day.logged&&day.sum.kcal.v===null?'–':P.nval('kcal',day.sum.kcal.v||0)),' kcal'),
+      day.logged?txt('Details',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}):h('a',{class:'txt',href:'#scan'},'Scan')),
+    h('dl',null,P.MACROS.slice(1).map(k=>{const s=day.sum[k];return h('div',null,h('dt',null,P.SHORT[k]),h('dd',null,P.partial(s)&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],day.logged&&s.v===null?'–':P.nval(k,s.v||0),h('small',null,' g')))})),
+    h('p',{class:'foot'},!day.logged?'Nothing logged':P.gaps(day.sum)||(own.length?'Your own values: '+own.join(', '):`${day.sum.kcal.total} ${P.plural(day.sum.kcal.total,'entry','entries')}`)));
   return [phone,wide];
 }
 const GO={review:'#pantry/dates',portions:'#pantry',backup:'#more/backup',pantry:'#pantry',recipes:'#cook'};
@@ -44,7 +45,7 @@ Views.today={
     const d=App.day(),day=KN.day(P.st(),d);
     const meals=KN.MEALS.map(m=>{
       const list=day.meals[m],sum=KN.sumN(list.map(e=>e.n));
-      return panel({title:P.MEAL[m],fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
+      return panel({title:P.MEAL[m],lead:P.disc(m,'m'),fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
         list.map(e=>row({title:e.name,sub:e.q?P.qty(e.q,e.u,!!e.foodId):e.note||'Quick entry',fig:P.track()==='none'?null:e.n.kcal===null?P.fig('–','kcal'):P.fig(P.nval('kcal',e.n.kcal),'kcal'),onclick:()=>entrySheet(e.id),key:'e-'+e.id})));
     });
     return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},meals),h('div',{class:'stack sumcol'},sumPanel(d,day),hints()))};

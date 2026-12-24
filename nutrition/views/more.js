@@ -61,7 +61,9 @@ function preview(text){
 }
 function recipes(){
   const n=size().recipes;
-  return [panel({title:'From KogsKalender'},h('div',{class:'pbody stack'},h('p',null,'Choose a JSON file with recipes. A recipe that is already here is replaced by the one from the file.'),h('div',{class:'btns'},pickFile('Choose a recipe file',text=>{
+  const lack=Samples.recipes().filter(r=>!P.st().recipes[r.id]).length;
+  return [lack>0&&panel({title:'Sample recipes'},h('div',{class:'pbody stack'},h('p',null,'Ten high-protein recipes made with products from Hofer. Your own recipes stay as they are.'),h('div',{class:'btns'},btn('Add the ten recipes',()=>{Views.cook.samples();go('#cook')},'main')))),
+    panel({title:'From KogsKalender'},h('div',{class:'pbody stack'},h('p',null,'Choose a JSON file with recipes. A recipe that is already here is replaced by the one from the file.'),h('div',{class:'btns'},pickFile('Choose a recipe file',text=>{
       let list;try{list=KN.recipesFromKalender(text)}catch{list=[]}
       if(!list.length)return toast('No recipes found in this file. Nothing was changed.',{ms:6000});
       const s=sheet({title:`Add ${count(list.length,'recipe')}?`}),have=P.st().recipes;
@@ -91,7 +93,7 @@ function about(){
       h('p',null,'Products: ',a('Open Food Facts','https://world.openfoodfacts.org'),', open database under the ',a('ODbL','https://opendatacommons.org/licenses/odbl/1-0/'),'. People enter these values by hand, so compare them with the pack.'),
       h('p',null,'Basic foods: ',a('USDA SR28','https://fdc.nal.usda.gov/'),', public domain. Average values for raw food.'),
       h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
-      h('p',null,'Typeface: Sofia Sans, SIL Open Font License.'))),
+      h('p',null,'Typeface: Poppins, SIL Open Font License. Solid icons: Phosphor Icons, MIT License.'))),
     panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent.'),
       h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
 }

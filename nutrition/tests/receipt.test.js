@@ -202,3 +202,12 @@ test('a haul adds stock without spending', () => {
   add(b, { ...kn1({ kind: 'haul', total: null, items: [{ name: 'Banane', count: 4 }] }), d: null });
   assert.deepEqual([Object.keys(b.s.buys).length, KN.stock(b.s, today)[0].q, KN.standards(b.s).length], [0, 4, 0]);
 });
+
+test('a name corrected in the review is recognised on the next receipt',()=>{
+  let s={v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},marks:{},done:[]};
+  const item={name:'MILF.HALTB.MI',count:1,q:null,u:null,cents:119,food:true,loc:'fridge'},op=o=>{s=KN.apply(s,o,Date.UTC(2026,11,24)).state};
+  op({t:'receipt.add',id:'r1',rid:null,kind:'receipt',store:'Hofer',d:'2026-12-24',rows:[{name:'Milk',printed:item.name,cents:119,count:1,stock:true,loc:'fridge'}]});
+  assert.equal(Receipt.propose(s,{items:[item]})[0].name,'Milk');
+  op({t:'food.save',id:'f1',food:{id:'me:1',name:'Whole milk',per:'ml',n:{kcal:64}}});op({t:'mark.link',id:'l1',name:'Milk',foodId:'me:1'});
+  const [r]=Receipt.propose(s,{items:[item]});assert.deepEqual([r.name,r.printed,r.foodId],['Milk',item.name,'me:1']);
+});

@@ -127,7 +127,7 @@ const server=http.createServer((q,r)=>{
       await top().getByRole('button',{name:/^Apple/}).click();await top().getByLabel('Amount').fill('150');await top().getByText('150 g: 78 kcal').waitFor();
       await pick('Breakfast');await b('Eat').click();
       await b('Add to lunch').click();await shot('add-to-meal');await b('Quick entry').click();await top().getByLabel('Name').fill('Leberkäsesemmel');await top().getByLabel(/Energy/).fill('520');await b('Add').click();
-      await page.getByText('without a value for').first().waitFor();await page.getByText('at least').first().waitFor();await shot('today');
+      await page.getByText('without a value for').first().waitFor();await page.locator('.hero dd',{hasText:'≥'}).first().waitFor();await shot('today');
       await page.getByRole('button',{name:/^Apple/}).click();await top().getByLabel('How much').or(top().getByLabel('Amount')).first().fill('300');await b('Save').click();
       const e=Object.values((await state()).diary).find(e=>e.name==='Apple');assert.equal(e.q,300);assert.equal(e.n.kcal,156);
       await b('Day after').click();await b('Add to breakfast').click();await b('Copy a meal').click();await top().getByRole('button',{name:/Apple/}).click();await toast('Copied');
@@ -157,6 +157,7 @@ const server=http.createServer((q,r)=>{
       for(const x of ['3 Zitronen','Topfen 250 g','Schwarzbrot']){await q.fill(x);await page.keyboard.press('Enter')}
       await page.getByRole('button',{name:'Change Topfen'}).waitFor();
       await noShift(()=>page.getByLabel('Topfen',{exact:true}).check(),'.row:has([aria-label="Change Schwarzbrot"])');await shot('shopping');
+      assert.deepEqual((await page.locator('.phead h2').allTextContents()).slice(0,3),['Fruit & vegetables','Bread & bakery','Dairy & eggs']);
       assert.equal(Object.keys((await state()).buys).length,0);
       await b('Record what I bought').click();await top().getByLabel('Price').fill('1,49');await pick('Hofer');await pick('Fridge');await shot('bought');await b('Save').click();await toast('added to pantry');
       const s=await state(),buy=Object.values(s.buys)[0];assert.equal(buy.cents,149);assert.equal(buy.store,'Hofer');assert.ok(Object.values(s.lots).some(l=>l.name==='Topfen'&&l.loc==='fridge'));
@@ -281,6 +282,11 @@ const server=http.createServer((q,r)=>{
       if(SHOTS){await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});await shot('dark-receipt-review');await page.emulateMedia({colorScheme:'light'})}
       await page.setViewportSize({width:390,height:844});await b('Discard').click();
     });
+    await step('sample recipes: added in one step, values shown, one undo',async()=>{
+      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add the ten recipes').click();await toast('Ten recipes added');
+      assert.equal(await page.locator('.card').count(),n+10);await shot('cook-samples');await page.getByRole('link',{name:/Gnocchi bowl with salmon/}).click();await page.getByText('Per portion').first().waitFor();
+      await b('Put missing on the list').click();await toast('on the shopping list');await b('Undo').click();
+    });
     await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
     let file;
     await step('backup, wipe, import; the same file again changes nothing',async()=>{
@@ -318,7 +324,7 @@ const server=http.createServer((q,r)=>{
         for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/recipes','more/about','more/reader','receipt','setup']){
           await go('#'+r);await page.waitForTimeout(80);
           if(await page.locator('.back').count())await page.keyboard.press('Escape');
-          const x=await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>2&&b.height>2&&b.right>innerWidth+1&&!e.closest('.stage')&&!e.closest('.vh')}).map(e=>e.tagName+'.'+e.className).slice(0,3));
+          const x=await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>2&&b.height>2&&b.right>innerWidth+1&&!e.closest('.stage')&&!e.closest('.vh')&&!e.parentElement.closest('.cats,.chips,.tabs')}).map(e=>e.tagName+'.'+e.className).slice(0,3));
           assert.deepEqual(x,[],`${r} at ${w}`);
           if(w!==390)await shot((w===320?'320-':'wide-')+r.replace(id,'recipe').replace(/\//g,'-'));
         }
@@ -326,7 +332,7 @@ const server=http.createServer((q,r)=>{
       // text at twice the size
       await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{document.documentElement.style.fontSize='200%'});
       for(const r of ['today','pantry','cook/'+id,'shopping','week','more/values','setup']){await go('#'+r);await page.waitForTimeout(80);
-        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#main *')].every(e=>e.closest('.vh')||e.getBoundingClientRect().right<=innerWidth+1)),r+' at 200 % text');await shot('big-'+r.replace(id,'recipe').replace('/','-'))}
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#main *')].every(e=>e.closest('.vh')||e.parentElement.closest('.cats,.chips,.tabs')||e.getBoundingClientRect().right<=innerWidth+1)),r+' at 200 % text');await shot('big-'+r.replace(id,'recipe').replace('/','-'))}
       await page.evaluate(()=>{document.documentElement.style.fontSize=''});
       if(SHOTS){await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});for(const r of ['today','pantry','scan','cook/'+id,'shopping','week']){await go('#'+r);await page.waitForTimeout(80);if(await page.locator('.back').count()){await shot('dark-sheet');await page.keyboard.press('Escape')}await shot('dark-'+r.replace(id,'recipe').replace('/','-'))}}
     });
