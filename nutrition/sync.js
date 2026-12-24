@@ -4,9 +4,10 @@ const TABLES=['foods','diary','lots','recipes','shop','buys','hints','marks'];
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const fail=code=>Object.assign(new Error(code),{code});
 
-/* create({url, key, app, fetch, read, write, merge, pack, load, save, onStatus})
+/* create({url, key, app, fetch, read, write, merge, pack, load, save, sent, onStatus})
    read() -> current state; write(state) saves it without undo; pack(state) -> file object
-   merge(state, file) -> state (the same object when nothing changed); load()/save(rev): last rev seen on this device
+   merge(state, file) -> state (the same object when nothing changed); load()/save(rev, local): last rev seen on this device
+   sent (optional): the `local` of the last save, when read().rev keeps its meaning over a reload; then the first round fetches nothing old
    sync() runs one round: fetch, merge, write, send if we know more than the store. Calls during a round are joined. */
 function create(o){
   let running=null,again=false;
@@ -29,16 +30,16 @@ function create(o){
     return file;
   }
   const knowsMore=file=>!file||o.merge(file.state,o.pack(o.read()))!==file.state;
-  let sentRev=null; // local rev that is known to be in the store
+  let sentRev=o.sent??null; // local rev that is known to be in the store
   async function round(){
     const rev=o.load();
     let r=await call({op:'get',rev:sentRev===o.read().rev?rev:undefined});
     if(r.same)return;
     for(let i=0;i<5;i++){
       const file=take(r),snap=o.read();
-      if(!knowsMore(file)){o.save(r.rev);sentRev=snap.rev;return}
+      if(!knowsMore(file)){o.save(r.rev,snap.rev);sentRev=snap.rev;return}
       r=await call({op:'put',base:r.rev,at:Date.now(),data:JSON.stringify(o.pack(snap))});
-      if(r.ok){o.save(r.rev);sentRev=snap.rev;if(o.read().rev!==snap.rev)again=true;return}
+      if(r.ok){o.save(r.rev,snap.rev);sentRev=snap.rev;if(o.read().rev!==snap.rev)again=true;return}
     }
     throw fail('busy');
   }

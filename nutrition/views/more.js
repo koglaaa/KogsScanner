@@ -44,21 +44,23 @@ function values(){
     h('div',{class:'two'},KN.NKEYS.map(k=>field(P.NUT[k][0],f[k]))),err,h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Save daily values'))));
 }
 const pickFile=(text,onfile,cls='')=>{const i=h('input',{type:'file',accept:'application/json,.json',onchange:async()=>{const f=i.files[0];i.value='';if(f)onfile(await f.text())}});return h('label',{class:'btn '+cls},text,i)};
+const pics=()=>{const n=Pictures.count();return n?`, ${count(n,'recipe picture')}`:''};
 function backup(){
   const z=size();
   return [panel({title:'Save a backup'},h('div',{class:'pbody stack'},
-      h('p',null,`One file with everything: ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')}. ${last()}.`),
+      h('p',null,`One file with everything: ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')}${pics()}. ${last()}.`),
       h('div',{class:'btns'},btn('Save backup file',async()=>{const d=App.today(),now=Date.now();
-        if(await P.saveFile(`kogsnutrition-${d}.json`,JSON.stringify(KN.exportData(P.st(),now)))&&run({t:'profile.save',profile:{backupAt:now}},{undo:false}))toast('Backup saved')},'main')))),
+        if(await P.saveFile(`kogsnutrition-${d}.json`,JSON.stringify({...KN.exportData(P.st(),now),pictures:Pictures.state().pictures}))&&run({t:'profile.save',profile:{backupAt:now}},{undo:false}))toast('Backup saved')},'main')))),
     panel({title:'Restore from a backup'},h('div',{class:'pbody stack'},h('p',null,'A backup is merged into what is here: the newer version of each record stays. You see the counts first.'),h('div',{class:'btns'},pickFile('Choose a backup file',preview)))),
     storageNote()];
 }
 function preview(text){
   let r;try{r=KN.mergeData(P.st(),text)}catch{toast('This is not a Morrow Table backup, or it is damaged. Nothing was changed.',{ms:7000});return}
-  const s=sheet({title:'Add this backup to your data?'}),none=!r.added&&!r.changed&&!r.removed;
-  s.body(h('div',{class:'stack'},none?h('p',null,'Everything in this file is already here.'):h('div',{class:'rows'},row({title:'New',fig:P.fig(r.added)}),row({title:'Replaced by a newer version',fig:P.fig(r.changed)}),row({title:'Removed, because deleted elsewhere',fig:P.fig(r.removed)}))));
-  s.foot(none?btn('Close',()=>s.close(),'main'):h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Add backup to my data',()=>{
-    try{const now=KN.mergeData(Store.state,text);Store.replace(now.state);s.close();toast('Backup added',{undo:true})}catch(e){s.error(e.code==='full'?'The storage of this browser is full, so nothing was saved.':'That did not work. Nothing was changed.')}},'main')));
+  const s=sheet({title:'Add this backup to your data?'}),shots=JSON.parse(text).pictures,fresh=Pictures.news(shots),none=!r.added&&!r.changed&&!r.removed&&!fresh;
+  s.body(h('div',{class:'stack'},none?h('p',null,'Everything in this file is already here.'):h('div',{class:'rows'},row({title:'New',fig:P.fig(r.added)}),row({title:'Replaced by a newer version',fig:P.fig(r.changed)}),row({title:'Removed, because deleted elsewhere',fig:P.fig(r.removed)}),fresh>0&&row({title:'Recipe pictures, new or changed',fig:P.fig(fresh)}))));
+  s.foot(none?btn('Close',()=>s.close(),'main'):h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Add backup to my data',async()=>{
+    try{const now=KN.mergeData(Store.state,text);Store.replace(now.state);s.close();
+      const kept=await Pictures.take(shots).then(()=>true,()=>false);toast(kept?'Backup added':'Backup added, but this browser could not keep the pictures',{undo:true})}catch(e){s.error(e.code==='full'?'The storage of this browser is full, so nothing was saved.':'That did not work. Nothing was changed.')}},'main')));
 }
 function recipes(){
   const n=size().recipes;
@@ -95,15 +97,15 @@ function about(){
       h('p',null,'Basic foods: ',a('USDA SR28','https://fdc.nal.usda.gov/'),', public domain. Average values for raw food.'),
       h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
       h('p',null,'Solid icons: Phosphor Icons, MIT License.'))),
-    panel({title:'What is sent from this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent there.'),h('p',null,'If you switch on sync, all data also goes to your own Google Sheet.'),
+    panel({title:'What is sent from this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent there.'),h('p',null,'If you switch on sync, all data also goes to your own Google Sheet, with the pictures of your recipes.'),h('p',null,'A picture of a recipe is made small on this device. The place and time a photo was taken are left out. Without sync it stays here.'),
       h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
 }
 function wipe(){
   const i=input({autocapitalize:'off',oninput:()=>b.disabled=i.value.trim().toLowerCase()!=='delete'}),z=size();
-  const b=btn('Delete all data',()=>{Syncing.disconnect();Store.wipe();
+  const b=btn('Delete all data',()=>{Syncing.disconnect();Store.wipe();Pictures.wipe();
     try{for(const k of Object.keys(localStorage))if(k.startsWith('kogsnutrition-')&&k!=='kogsnutrition-v1')localStorage.removeItem(k);sessionStorage.removeItem('kogsnutrition-recipe-draft')}catch{}
     toast('All data deleted');go('#more')},'red',{disabled:true});
-  return panel(null,h('div',{class:'pbody stack'},h('p',null,`This removes ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')} and all answers from this device. It cannot be undone.${Syncing.on()?' Sync is switched off here first; your Google Sheet and your other devices keep their data.':''} Save a backup first if you may need them.`),
+  return panel(null,h('div',{class:'pbody stack'},h('p',null,`This removes ${count(z.foods,'food')}, ${count(z.entries,'diary entry','diary entries')}, ${count(z.lots,'pantry item')}, ${count(z.recipes,'recipe')}${pics()} and all answers from this device. It cannot be undone.${Syncing.on()?' Sync is switched off here first; your Google Sheet and your other devices keep their data.':''} Save a backup first if you may need them.`),
     field('Type “delete” to confirm',i),h('div',{class:'btns'},b)));
 }
 })();

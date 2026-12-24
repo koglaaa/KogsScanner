@@ -19,12 +19,30 @@ function samples(){
   const have=P.st().foods,foods=Samples.foods().filter(f=>!have[f.id]);
   run([...Samples.recipes().map(recipe=>({t:'recipe.save',recipe})),...foods.map(food=>({t:'food.save',food}))],{say:'Ten recipes added'});
 }
+// ---- pictures: kept apart from the recipe (pictures.js) ----
+const face=(r,alt)=>{const d=Pictures.get(r.id);return d?h('span',{class:'disc pic'},h('img',{src:d,alt,decoding:'async'})):P.deptDisc(mainDept(r))};
+const PICERR={unreadable:'This picture could not be read. Try another one, best a photo or a JPEG.',full:'The storage of this device is full, so the picture was not saved.',blocked:'This browser does not allow saving pictures.'};
+const picFail=e=>{if(!PICERR[e.code])console.error(e);App.toast(PICERR[e.code]||'That did not work. The picture was not saved.',{ms:7000})};
+// no `capture`: so the iPhone asks whether to take a photo or to choose one
+const picInput=(text,use,key)=>{const i=h('input',{type:'file',accept:'image/*',key,onchange:async()=>{
+  const f=i.files[0];i.value='';if(!f)return;const l=i.closest('label');l?.classList.add('busy');
+  try{await use(await Pictures.shrink(f))}catch(e){picFail(e)}finally{l?.classList.remove('busy')}}});return h('label',{class:'btn small'},icon('camera'),text,i)};
+async function setPic(id,data){
+  try{const back=await Pictures.set(id,data);
+    App.toast(data?Syncing.on()?'Picture saved. Your other devices get it with sync.':'Picture saved on this device':'Picture removed',{undo:()=>back().then(()=>App.toast('Undone'),picFail)});return true}
+  catch(e){picFail(e);return false}
+}
+function picture(r){
+  const d=Pictures.get(r.id);
+  return h('div',{class:'photo'},d?h('button',{type:'button',class:'whole','aria-label':'Show the whole picture',key:'pic-whole',onclick:()=>sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})})},h('img',{src:d,alt:'Picture of '+r.name})):P.deptDisc(mainDept(r)),
+    h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',x=>setPic(r.id,x),'pic-set'),d&&btn('Remove picture',()=>setPic(r.id,null),'small',{key:'pic-del'})));
+}
 const time=r=>r.total?r.total>=60?`${Math.floor(r.total/60)} h${r.total%60?` ${r.total%60} min`:''}`:`${r.total} min`:null;
 function listPanels(on){
   const all=Object.values(P.st().recipes);
   if(!all.length)return [panel(null,P.empty('No recipes yet. Start with ten high-protein recipes made with products from Hofer, or write your own.',btn('Add 10 sample recipes',samples,'main wide',{key:'samples'}),h('a',{class:'btn',href:'#cook/new'},'Write a recipe'),h('a',{class:'btn',href:'#more/recipes'},'Import recipes from a file')))];
   const rec=r=>{const x=r.recipe,n=KN.recipeN(P.st(),x).perPortion,fit=P.track()!=='none'&&[n.kcal.v!==null&&P.nval('kcal',n.kcal.v)+' kcal',n.protein.v!==null&&Math.round(n.protein.v)+' g protein'].filter(Boolean).join(', ');
-    const pic=P.deptDisc(mainDept(x));if(stateWord(r))pic.append(h('span',{class:'tag'},stateWord(r)));
+    const pic=face(x,'');if(stateWord(r))pic.append(h('span',{class:'tag'},stateWord(r)));
     return h('a',{class:'card',href:'#cook/'+enc(x.id),key:'r-'+x.id,'aria-current':on===x.id?'page':null},pic,h('b',null,x.name),h('small',null,[time(x)||P.qty(x.serves,'portion'),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')),fit&&h('small',{class:'fit'},fit))};
   const ok=KN.suggest(P.st(),App.today(),{}),show=ok.filter(r=>!maxMin||r.recipe.total&&r.recipe.total<=maxMin),slow=ok.length-show.length;
   const out=all.filter(r=>!ok.some(x=>x.recipe.id===r.id));
@@ -42,7 +60,7 @@ function detail(r,title){
   const rated=KN.suggest(P.st(),today,{}).find(x=>x.recipe.id===r.id);
   const avoid=(P.prof().avoid||[]).length;
   return [
-    panel(title&&{title,lead:P.deptDisc(mainDept(r))},P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
+    panel(title&&{title},picture(r),P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
       h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
       avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
       h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
@@ -101,18 +119,25 @@ function editor(id){
     if(focus)ings.lastElementChild?.querySelector('input')?.focus();
   }
   drawIng();
+  // the picture waits in the draft and is saved with the recipe; draft.pic: undefined = as it was, null = removed
+  const shot=h('div',{class:'photo'});
+  function drawPic(){
+    const d=draft.pic===undefined?Pictures.get(id):draft.pic,set=x=>{draft.pic=x;keep();drawPic()};
+    shot.replaceChildren(d?h('img',{src:d,alt:'Picture of the recipe'}):P.deptDisc(mainDept(r)),h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',set),d?btn('Remove picture',()=>set(null),'small'):''));
+  }
+  drawPic();
   const steps=h('textarea',{class:'in',rows:7,oninput:()=>{r.steps=steps.value.split('\n').map(s=>s.trim()).filter(Boolean);keep()}});steps.value=r.steps.join('\n');
   const note=h('textarea',{class:'in',rows:2,oninput:()=>{r.note=note.value;keep()}});note.value=r.note||'';
   const save=()=>{
     if(!r.name.trim()){err.textContent='Enter a name.';name.focus();return}
     if(!(r.serves>0)){err.textContent='Enter how many portions the recipe makes.';return}
     const x=run({t:'recipe.save',recipe:{...r,ing:r.ing.filter(i=>i.n.trim())}},{say:'Recipe saved'});
-    if(x){drop();go('#cook/'+enc(x.id))}
+    if(x){const pic=draft.pic;drop();if(pic!==undefined)Pictures.set(x.id,pic).catch(picFail);go('#cook/'+enc(x.id))}
   };
   return{title:src?'Edit recipe':'New recipe',plain:true,head:[h('button',{type:'button',class:'ib','aria-label':'Leave without saving',onclick:()=>{drop();go(back)}},icon('left')),h('h1',null,src?'Edit recipe':'New recipe')],
     actions:[btn('Save recipe',save,'main small')],
     body:h('div',{class:'cols c2 editor'},
-      h('div',{class:'stack'},err,panel(null,h('div',{class:'pbody stack'},field('Name',name),h('div',{class:'two'},numField('serves','Makes','portions'),numField('total','Total time','min'),numField('active','Hands-on time','min'),numField('keeps','Keeps in the fridge','days')))),
+      h('div',{class:'stack'},err,panel(null,shot,h('div',{class:'pbody stack'},field('Name',name),h('div',{class:'two'},numField('serves','Makes','portions'),numField('total','Total time','min'),numField('active','Hands-on time','min'),numField('keeps','Keeps in the fridge','days')))),
         panel({title:'Ingredients'},h('div',{class:'pbody stack'},ings,h('div',{class:'btns three'},btn('Type a name',()=>{push({n:'',q:null,u:'g',aisle:'',foodId:null});drawIng(true)}),btn('Search foods',()=>Food.pickFood('Add an ingredient',f=>push(fromFood(f)))),
           h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={label:'Adding to '+(r.name||'the recipe'),back:location.hash,recipe:(f,q,u)=>{r.ing.push(fromFood(f,q,u));keep();App.redraw()}};go('#scan')}},'Scan barcode'))))),
       h('div',{class:'stack'},panel(null,h('div',{class:'pbody stack'},field('Steps',steps,'one per line; “15 min” becomes a timer'),field('Note',note,'optional'))),

@@ -123,3 +123,11 @@ The groundwork for getting better with every purchase. One record per printed na
 - `standardFor` asks "Is this your …?" from the first purchase on, no longer from the second.
 - Diary: `diary.add {recipeId, q, u:'portion'}` logs a portion of a recipe without touching stock; with cooked portions in stock the batch is used instead.
 - Open: spending into Morrow Ledger. `buys` hold shop, day, cents after discounts, item name and `rid` (stable per receipt); sum by `rid` and use it as the key, so nothing counts twice. The printed total is not stored when it differs from the items.
+
+## Pictures of recipes (24.12.2026)
+- `pictures.js` (Pictures): one small JPEG per recipe in IndexedDB `kogsnutrition-pictures`, outside the saved document, because localStorage holds only about 5 MB. Record `{id: recipe id, data, up}` or `{id, gone:true, up}`; the newer `up` wins. Never in the state, never in this repository.
+- `shrink(file)` draws the photo anew: at most 720 px on the long side and 90,000 characters. That also drops the place and time of the photo and applies its rotation.
+- Sync: a second client in `views/syncing.js`, app name `recipe-pictures`, so its own tab in the same sheet. It runs after the food data and cannot block it; on start, after a change, with "Sync now" and every five minutes. `sent` in `sync.js` spares loading all pictures at every start.
+- Backup: top-level key `pictures` in the file; older versions ignore it.
+- A deleted recipe keeps its picture until the next start (`tidy`), so that Undo brings both back.
+- The picture area has the same height with and without a picture, so nothing moves.

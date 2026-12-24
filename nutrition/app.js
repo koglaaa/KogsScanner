@@ -80,7 +80,7 @@ let toastTimer=0;
 function toast(text,{undo,ms}={}){
   clearTimeout(toastTimer);
   const t=h('div',{class:'toast'},h('p',null,text),undo&&h('button',{type:'button',onclick:()=>{
-    if(Store.undo())toast('Undone');else toast('Something changed since, so this can no longer be undone');
+    if(typeof undo==='function')undo();else if(Store.undo())toast('Undone');else toast('Something changed since, so this can no longer be undone');
   }},'Undo'));
   $('toast').replaceChildren(t);
   toastTimer=setTimeout(()=>$('toast').replaceChildren(),ms||(undo?7000:4000));
@@ -164,7 +164,8 @@ function start(){
   addEventListener('hashchange',route);
   $('main').addEventListener('focusout',()=>setTimeout(()=>{if(late&&!typing())refresh()},300));
   if(!location.hash&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)history.replaceState(null,'','#setup');
-  Syncing.start();
+  Pictures.on(remote=>{if(view===Views.cook)refresh(null,remote)});
+  Pictures.start().then(()=>Pictures.tidy(Store.state)).then(Syncing.start);
   notice();route();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.().catch(()=>{})}catch{}

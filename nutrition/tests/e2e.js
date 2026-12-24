@@ -323,13 +323,47 @@ const server=http.createServer((q,r)=>{
       assert.equal(await page.locator('.card').count(),n+10);await shot('cook-samples');await page.getByRole('link',{name:/Gnocchi bowl with salmon/}).click();await page.getByText('Per portion').first().waitFor();
       await page.getByRole('button',{name:/missing items? on the shopping list/}).click();await toast('on the shopping list');await b('Undo').click();
     });
+    await step('recipe picture: take, shrink, turn, change, remove, undo, reload; new recipe',async()=>{
+      // a photo as a phone makes it: large, lying on its side with a note to turn it, and with more data than the app may keep
+      const photo=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=2400;c.height=1600;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,2400,1600);g.addColorStop(0,'#d9542b');g.addColorStop(1,'#37963f');x.fillStyle=g;x.fillRect(0,0,2400,1600);
+        for(let i=0;i<9000;i++){x.fillStyle=`hsl(${i*47%360} 70% ${30+i%50}%)`;x.beginPath();x.arc(i*733%2400,i*379%1600,8+i%30,0,7);x.fill()}return c.toDataURL('image/jpeg',.95).split(',')[1]});
+      const raw=Buffer.from(photo,'base64'),exif=Buffer.from('ffe1002245786966000049492a00080000000100120103000100000006000000000000'.padEnd(72,'0'),'hex');
+      const file=f=>({name:'IMG_1.jpg',mimeType:'image/jpeg',buffer:f}),turned=Buffer.concat([raw.subarray(0,2),exif,raw.subarray(2)]);assert.equal(exif.length,36);
+      const pic=id=>page.evaluate(async id=>{const d=Pictures.get(id);if(!d)return null;const i=new Image();i.src=d;await i.decode();return{len:d.length,w:i.naturalWidth,h:i.naturalHeight,exif:atob(d.split(',')[1]).includes('Exif')}},id);
+      await go('#cook');const card=page.getByRole('link',{name:/Gnocchi bowl with salmon/});await card.click();const id=decodeURIComponent((await page.evaluate(()=>location.hash)).split('/')[1]);
+      await page.getByText('Take or choose a picture').waitFor();await shot('picture-none');
+      const put=(f,t)=>page.locator('.photo input[type=file]').last().setInputFiles(f);
+      await noShift(async()=>{await put(file(turned));await toast('Picture saved on this device')},'.per');
+      const a=await pic(id);assert.ok(a.len<=90000&&a.h<=720&&a.h>=480&&a.h===a.w*1.5&&!a.exif,JSON.stringify(a));await shot('picture');
+      assert.ok(!JSON.stringify(await state()).includes('data:image')); // never in the saved document
+      await page.getByRole('button',{name:'Show the whole picture'}).click();await top().getByAltText(/Picture of Gnocchi/).waitFor();await shot('picture-whole');await page.keyboard.press('Escape');
+      await put({name:'x.jpg',mimeType:'image/jpeg',buffer:Buffer.from('no picture')});await toast('could not be read');assert.equal((await pic(id)).len,a.len);
+      await noShift(async()=>{await b('Remove picture').click();await toast('Picture removed')},'.per');assert.equal(await pic(id),null);
+      await b('Undo').click();await toast('Undone');assert.equal((await pic(id)).len,a.len);
+      await put(file(raw));await toast('Picture saved');{const x=await pic(id);assert.ok(x.w>x.h)}
+      await page.reload();await page.getByRole('button',{name:'Show the whole picture'}).waitFor();
+      await go('#cook');assert.equal(await page.locator('.card .pic img').count(),1);await shot('picture-list');
+      // a new recipe: the picture waits in the draft and is saved with it; leaving throws it away
+      await go('#cook/new');await put(file(turned));await b('Remove picture').waitFor();await b('Leave without saving').click();assert.equal(await page.evaluate(()=>Pictures.count()),1);
+      await go('#cook/new');await page.getByLabel('Name').fill('Bildtest');await put(file(turned));await b('Remove picture').waitFor();await shot('picture-edit');await b('Save recipe').click();await page.getByRole('button',{name:'Show the whole picture'}).waitFor();
+      const nid=(await page.evaluate(()=>location.hash)).split('/')[1];{const x=await pic(nid);assert.ok(x.h>x.w)}
+      // deleting: Undo finds the picture again; after the next start it is gone
+      const del=async()=>{await go(`#cook/${nid}/edit`);await b('Delete this recipe').click();await toast('deleted')};
+      await del();await b('Undo').click();await go('#cook/'+nid);await page.getByRole('button',{name:'Show the whole picture'}).waitFor();
+      await del();await page.reload();await page.waitForFunction(()=>Pictures.count()===1);
+    });
     await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
     let file;
     await step('sync: refuses other addresses, sends, receives, undo stays undone, off again',async()=>{
       const K='k'.repeat(64),U='https://script.google.com/macros/s/TEST/exec';let rev=0,data=null,down=false,bad=0;
-      await ctx.route('https://script.google.com/**',r=>{const q=JSON.parse(r.request().postData());if(down)return r.abort();
+      let pics={rev:0,data:null},noPics=false,picGets=0;
+      const google=r=>{const q=JSON.parse(r.request().postData());if(down)return r.abort();
+        if(q.app==='recipe-pictures'&&q.key===K){if(noPics)return r.abort();if(q.op==='get'&&q.rev!==pics.rev)picGets++;
+          const o=q.op==='get'?(q.rev===pics.rev?{ok:true,rev:pics.rev,same:true}:{ok:true,...pics}):q.base!==pics.rev?{ok:false,code:'conflict',...pics}:{ok:true,rev:(pics={rev:pics.rev+1,data:q.data}).rev};
+          return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(o)})}
         const out=q.key!==K?(bad++,{ok:false,code:'key'}):q.op==='get'?(q.rev===rev?{ok:true,rev,same:true}:{ok:true,rev,data}):q.base!==rev?{ok:false,code:'conflict',rev,data}:(data=q.data,{ok:true,rev:++rev});
-        return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(out)})});
+        return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(out)})};
+      await ctx.route('https://script.google.com/**',google);
       const on=async(u,k)=>{await page.getByLabel('Web app address').fill(u);await page.getByLabel('Key').fill(k);await b('Turn on sync').click()};
       await go('#today');await page.getByText('not connected to your other devices').waitFor();await shot('today-alone');
       await go('#more/sync');await on('https://example.com/exec',K);await page.getByText('The address starts with').waitFor();
@@ -345,6 +379,16 @@ const server=http.createServer((q,r)=>{
       await q.fill('halb getippt');await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForFunction(()=>Store.state.shop.other);assert.equal(await q.inputValue(),'halb getippt');
       await q.fill('');await q.blur();await page.getByText('Vom Laptop').waitFor();assert.ok(!names().includes('Kapern'));
       down=true;await page.evaluate(()=>dispatchEvent(new Event('online')));await go('#more');await page.getByText('Not sent: Google could not be reached').first().waitFor();down=false;
+      // pictures go into a tab of their own; if that fails the food data still goes through
+      const has=()=>pics.data?Object.values(JSON.parse(pics.data).state.pictures).filter(p=>p.data).length:0,sync=async()=>{await go('#more/sync');await b('Sync now').click()};
+      await sync();await until(()=>has()===1);await page.locator('.picline',{hasText:'1 recipe picture synced'}).waitFor();assert.ok(!data.includes('data:image'));await shot('sync-pictures');
+      noPics=true;await go('#more');await go('#shopping');await q.fill('Senf');await page.keyboard.press('Enter');await until(()=>names().includes('Senf'));await sync();await page.getByText('Recipe pictures not sent').waitFor();await page.locator('.syncline',{hasText:/^Synced/}).waitFor();noPics=false;
+      const c2=await browser.newContext({viewport:{width:390,height:844}});await c2.route('https://script.google.com/**',google);const two=await c2.newPage();two.setDefaultTimeout(8000);two.on('pageerror',e=>errors.push('second: '+e.message));
+      await two.goto(URL0+'#more/sync');await two.getByLabel('Web app address').fill(U);await two.getByLabel('Key').fill(K);await two.getByRole('button',{name:'Turn on sync'}).click();await two.waitForFunction(()=>Pictures.count()===1);
+      await two.evaluate(()=>{location.hash='#cook'});await two.locator('.card .pic img').waitFor();await two.locator('.card:has(.pic)').click();
+      await two.reload();await two.getByRole('button',{name:'Show the whole picture'}).waitFor();await two.waitForTimeout(400);{const n=picGets;await two.reload();await two.getByRole('button',{name:'Show the whole picture'}).waitFor();await two.waitForTimeout(400);assert.equal(picGets,n,'a start with nothing new must not load the pictures again')}
+      await two.getByRole('button',{name:'Remove picture'}).click();await until(()=>has()===0);await sync();await page.waitForFunction(()=>Pictures.count()===0);
+      await two.getByRole('button',{name:'Undo'}).click();await until(()=>has()===1);await sync();await page.waitForFunction(()=>Pictures.count()===1);await c2.close();
       await go('#more/sync');await b('Turn off sync here').click();assert.equal(await page.evaluate(()=>localStorage.getItem('kogsnutrition-sync')),null);
     });
     await step('backup, wipe, import; the same file again changes nothing',async()=>{
@@ -352,8 +396,8 @@ const server=http.createServer((q,r)=>{
       const [d]=await Promise.all([page.waitForEvent('download'),b('Save backup file').click()]);file=await d.path();await toast('Backup saved');
       const before=await state();
       await go('#more/delete');assert.ok(await b('Delete all data').isDisabled());await page.getByLabel(/Type “delete”/).fill('delete');await b('Delete all data').click();await toast('deleted');
-      assert.equal(Object.keys((await state()).foods).length,0);
-      await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Add this backup to your data?').waitFor();await shot('import');await b('Add backup to my data').click();await toast('Backup added');
+      assert.equal(Object.keys((await state()).foods).length,0);assert.equal(await page.evaluate(()=>Pictures.count()),0);
+      await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Add this backup to your data?').waitFor();await page.getByText('Recipe pictures, new or changed').waitFor();await shot('import');await b('Add backup to my data').click();await toast('Backup added');assert.equal(await page.evaluate(()=>Pictures.count()),1);
       const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys','marks'])assert.deepEqual(after[k],before[k],k);
       await page.locator('input[type=file]').setInputFiles(file);await page.getByText('already here').waitFor();await b('Close').last().click();
       await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a Morrow Table backup');
