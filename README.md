@@ -11,9 +11,11 @@ A barcode scanner for supermarket products that runs in the phone's browser. Ope
 `nutrition/` is an app built around the scanner: scan a product, log it, put it in the pantry or on the shopping list, cook from recipes and keep track of the portions left.
 
 - Product data comes from [Open Food Facts](https://world.openfoodfacts.org) (ODbL), basic foods from the USDA National Nutrient Database, Release 28 (public domain). Only the barcode or the search word is sent.
-- Everything you enter stays in the browser of the device. A backup file moves it to another one.
+- Everything you enter stays in the browser of the device, unless you switch on sync with your own private Google Sheet. A backup file moves it to another device.
 - How it works inside: [nutrition/ARCHITECTURE.md](nutrition/ARCHITECTURE.md).
 - Tests: `node --test nutrition/tests/*.test.js` and, with Playwright and Chrome, `node nutrition/tests/e2e.js`.
+- `sync/`: the Google Apps Script for that sheet, its setup notes and tests (`node --test sync/sync.test.js`).
+- `widget/`: the source of the iPhone widget that opens the scanner.
 - For each release, raise `VERSION` in `nutrition/sw.js`.
 
 No build step: `index.html` is the whole app. To run it locally, serve the folder, for example with `python3 -m http.server`.

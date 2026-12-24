@@ -1,0 +1,20 @@
+{
+ "skill": "e73a1e9e.f7dfec3a",
+ "harness": "1.1",
+ "name": "Barcode Scanner",
+ "prompt": "Create a claude widget size 2x4 that is able to open the shortcut to the scanner. That is the only thing on there for now",
+ "look": {
+  "level": 3,
+  "style": "Fresh market",
+  "idea": "Tap to open the barcode scanner of KogsNutrition",
+  "hero": "Scan",
+  "archetype": "picture",
+  "palette": "white, soft green field, one green",
+  "type": "default, semibold"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": []
+}
