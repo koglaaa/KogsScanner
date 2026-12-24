@@ -331,16 +331,20 @@ const server=http.createServer((q,r)=>{
         const out=q.key!==K?(bad++,{ok:false,code:'key'}):q.op==='get'?(q.rev===rev?{ok:true,rev,same:true}:{ok:true,rev,data}):q.base!==rev?{ok:false,code:'conflict',rev,data}:(data=q.data,{ok:true,rev:++rev});
         return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(out)})});
       const on=async(u,k)=>{await page.getByLabel('Web app address').fill(u);await page.getByLabel('Key').fill(k);await b('Turn on sync').click()};
+      await go('#today');await page.getByText('not connected to your other devices').waitFor();await shot('today-alone');
       await go('#more/sync');await on('https://example.com/exec',K);await page.getByText('The address starts with').waitFor();
       await on(U,'x'.repeat(40));await page.locator('.syncline',{hasText:'The key is not right'}).waitFor();assert.ok(bad);await b('Turn off sync here').click();
       await on(U,K);await page.locator('.syncline',{hasText:/^Synced \d/}).waitFor();await shot('sync');assert.ok(!data.includes(K));
+      // what was bought before is in the sheet, and the page says how much this copy holds
+      {const s=JSON.parse(data).state,here=await state();for(const t of ['buys','lots','marks'])assert.deepEqual(Object.keys(s[t]).sort(),Object.keys(here[t]).sort());await page.getByText(/In this copy of the app: \d+ pantry items?, \d+ receipts?/).waitFor()}
+      await go('#today');assert.equal(await page.getByText('not connected to your other devices').count(),0);await go('#more/sync');
       const names=()=>Object.values(JSON.parse(data).state.shop).map(i=>i.name),until=async f=>{for(let i=0;i<40&&!f();i++)await page.waitForTimeout(100);assert.ok(f())};
       await go('#shopping');const q=page.getByLabel('Add to the list');await q.fill('Kapern');await page.keyboard.press('Enter');await until(()=>names().includes('Kapern'));
       await b('Undo').click();await until(()=>!names().includes('Kapern'));
       const f=JSON.parse(data),at=Date.now();f.state.shop.other={id:'other',name:'Vom Laptop',foodId:null,q:null,u:'pc',aisle:'',need:[],src:'me',checked:false,bought:false,at,up:at};data=JSON.stringify(f);rev++;
       await q.fill('halb getippt');await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForFunction(()=>Store.state.shop.other);assert.equal(await q.inputValue(),'halb getippt');
       await q.fill('');await q.blur();await page.getByText('Vom Laptop').waitFor();assert.ok(!names().includes('Kapern'));
-      down=true;await page.evaluate(()=>dispatchEvent(new Event('online')));await go('#more');await page.getByText('Google could not be reached').first().waitFor();down=false;
+      down=true;await page.evaluate(()=>dispatchEvent(new Event('online')));await go('#more');await page.getByText('Not sent: Google could not be reached').first().waitFor();down=false;
       await go('#more/sync');await b('Turn off sync here').click();assert.equal(await page.evaluate(()=>localStorage.getItem('kogsnutrition-sync')),null);
     });
     await step('backup, wipe, import; the same file again changes nothing',async()=>{

@@ -125,7 +125,7 @@ function review(){
           h('button',{type:'button',class:'txt',key:'ln-'+i,'aria-label':'Add as an item: '+lineText(l),onclick:()=>byHand(l)},'Add as an item')))),
         buy&&h('p',{class:'note inset'},'Ticked items go into the pantry. Every item counts in what you spent, ticked or not.')),
       h('div',{class:'stack'},h('div',{class:cards.length>1?'cols c2 stack2':'stack'},cards),h('div',{class:'btns'},btn('Add a missing item',()=>byHand(null))),
-        buy&&h('p',{class:'note inset'},`Also saves ${P.eur(Math.abs(sumOf()))} as spent${cur.store?' at '+cur.store:''}.`),h('div',{class:'savebar'},main))));
+        buy&&h('p',{class:'note inset'},`Also saves ${P.eur(Math.abs(sumOf()))} as spent${cur.store?' at '+cur.store:''}.`),!Syncing.on()&&h('p',{class:'note inset'},'Saved in this copy of the app only. Your other devices see it once Sync is on here (More, Sync).'),h('div',{class:'savebar'},main))));
 }
 const lineText=l=>l.replace(/^[^:]*:\s*/,''); // the part after “Line not read:”
 function headSheet(){

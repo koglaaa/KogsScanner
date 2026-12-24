@@ -26,31 +26,45 @@ function start(){
 }
 function disconnect(){clearTimeout(timer);cfg=client=status=null;try{localStorage.removeItem(KEY)}catch{}}
 
-const WHY={key:'The key is not right',busy:'Busy, will try again',damaged:'The copy in the sheet is damaged; nothing here was changed',
-  bad_input:'The copy in the sheet is damaged; nothing here was changed',full:'The storage of this browser is full'};
+// Every line about a failed round begins with "Not sent", so it can't be read as done.
+const WHY={key:'the key is not right',busy:'Google is busy, will try again',damaged:'the copy in the sheet is damaged; nothing here was changed',
+  bad_input:'the copy in the sheet is damaged; nothing here was changed',full:'the storage of this browser is full'};
 function line(){
   if(!cfg)return 'Off';
   const at=cfg.at&&new Date(cfg.at),when=at?(KN.ymd(at)===App.today()?'':P.dshort(KN.ymd(at))+', ')+at.toTimeString().slice(0,5):'';
-  if(status?.state==='error')return (status.code==='offline'?navigator.onLine?'Google could not be reached, will try again':'Offline, will send later':WHY[status.code]||'Did not work, will try again')+(when?`. Last synced ${when}`:'');
+  if(status?.state==='error')return 'Not sent: '+(status.code==='offline'?navigator.onLine?'Google could not be reached, will try again':'offline, will send later':WHY[status.code]||'it did not work, will try again')+(when?`. The last time it worked was ${when}`:'');
+  // the first round after opening is still under way: the old time alone would look like an answer
+  if(when&&(!status||(status.state==='busy'&&Date.now()-cfg.at>120000)))return `Checking now. The last time it worked was ${when}`;
   return when?'Synced '+when:'Connecting…';
 }
 function show(){for(const e of document.querySelectorAll('.syncline,[data-k="m-sync"] small'))if(e.textContent!==line())e.textContent=line()}
 
+// What this copy holds. The same numbers on another device show that both have the same; other numbers show that one is missing something.
+function holds(){
+  const s=Store.state,n=(t,one,many)=>{const c=t==='lots'?KN.stock(s,App.today()).length:Object.keys(s[t]).length;return `${c} ${P.plural(c,one,many)}`};
+  const receipts=new Set(Object.values(s.buys).map(b=>b.rid).filter(Boolean)).size;
+  return `In this copy of the app: ${n('lots','pantry item')}, ${receipts} ${P.plural(receipts,'receipt')}, ${n('shop','item on the list','items on the list')}, ${n('diary','diary entry','diary entries')}, ${n('recipes','recipe')}.`;
+}
+// Safari, the Home Screen icon and the browser inside another app each keep their own data.
+const alone=()=>!cfg&&['lots','diary','buys','shop'].some(t=>Object.keys(Store.state[t]).length);
+const ALONE='This copy of the app is not connected to your other devices';
+const ALONE_WHY='Safari, the Home Screen icon and the browser inside the Claude app each keep their own data. Turn on Sync here to join them.';
+
 function page(){
-  if(cfg)return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),
+  if(cfg)return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),h('p',{class:'holds'},holds()),
       h('p',null,'Changes go out by themselves after a moment, and every minute the app looks for changes from your other devices.'),
       h('div',{class:'btns'},btn('Sync now',run,'main'),btn('Turn off sync here',()=>{disconnect();toast('Sync is off. The data stays here.');App.redraw()})))),
     panel(null,h('div',{class:'pbody prose'},h('p',null,'If the same entry is changed on two devices, the later change counts.'),h('p',null,'An iPhone stops websites in the background. A change made without internet goes out when you open the app again.')))];
-  const err=h('p',{class:'bad',role:'alert'}),p={autocapitalize:'off',autocorrect:'off',spellcheck:'false'},url=input({type:'url',inputmode:'url',placeholder:'https://script.google.com/…/exec',...p}),key=input(p);
+  const err=h('p',{class:'bad',role:'alert'}),note=alone()?h('p',{class:'holds'},holds()):null,p={autocapitalize:'off',autocorrect:'off',spellcheck:'false'},url=input({type:'url',inputmode:'url',placeholder:'https://script.google.com/…/exec',...p}),key=input(p);
   return panel(null,h('form',{class:'pbody stack',novalidate:true,onsubmit:e=>{e.preventDefault();
       const u=cleanUrl(url.value),k=key.value.trim();
       if(!u){err.textContent='The address starts with https://script.google.com/ and ends with /exec.';url.focus();return}
       if(k.length<32||/\s/.test(k)){err.textContent='Copy the whole key from the tab “Key” of the sheet.';key.focus();return}
       cfg={url:u,key:k,rev:0,at:null};if(!save()){cfg=null;err.textContent='This browser does not allow saving.';return}
       document.activeElement?.blur();connect();App.redraw();run()}},
-    h('p',null,'Keeps your devices the same through a private Google Sheet of your own. What is on this device and in the sheet is joined; nothing is overwritten.'),
-    field('Web app address',url),field('Key',key,'both are in the tab “Key” of your sheet'),err,h('p',{class:'note'},'Kept on this device only. Enter both on every device.'),
+    h('p',null,'Keeps your devices the same through a private Google Sheet of your own. What is on this device and in the sheet is joined; nothing is overwritten.'),note,
+    field('Web app address',url),field('Key',key,'both are in the tab “Key” of your sheet'),err,h('p',{class:'note'},'Kept in this copy of the app only. Enter both on every device, and on the iPhone once in Safari and once in the app on the Home Screen.'),
     h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Turn on sync'))));
 }
-window.Syncing={start,disconnect,line,page,on:()=>!!cfg};
+window.Syncing={start,disconnect,line,page,on:()=>!!cfg,alone,ALONE,ALONE_WHY};
 })();
