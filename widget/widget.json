@@ -1,18 +1,41 @@
-{"skill": "e73a1e9e.293e7e3c", "harness": "1.1", 
+{
+ "skill": "e73a1e9e.51b70fda",
+ "harness": "1.1",
  "name": "Morrow Table",
- "prompt": "Create a claude widget size 2x4 that is able to open the shortcut to the scanner. Morrow Table brought to mobile, including the widget: its style and its functions, so also shopping, pantry, cooking and receipts. For now just a bold Palatino Linotype M in the corresponding colour as placeholder for the logo",
+ "prompt": "Create a claude widget size 2x4 that is able to open the shortcut to the scanner. Morrow Table brought to mobile, including the widget: its style and its functions, so also shopping, pantry, cooking and receipts. For now just a bold Palatino Linotype M in the corresponding colour as placeholder for the logo. The shortcuts to the pages stay. Also show the live shopping list and pantry from my private Google Sheet through Google Sheets, reading only, and how old the data is. The shortcuts must work without access too",
  "look": {
   "level": 3,
   "style": "Barcode tile",
-  "idea": "Scan first, then the pages of Morrow Table",
+  "idea": "Scan first, then what to buy and use soon",
   "hero": "Scan",
   "archetype": "tiles",
   "palette": "white, deep green, pale green, dark ink",
   "type": "default, semibold"
  },
- "hosts": [],
+ "hosts": [
+  "koglaaa.github.io"
+ ],
  "location": false,
  "settings": [],
- "connector": null,
- "updates": []
+ "connector": {
+  "name": "Google Sheets",
+  "tools": [
+   "get_values"
+  ],
+  "reads": [
+   "get_values"
+  ]
+ },
+ "updates": [
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  }
+ ]
 }
