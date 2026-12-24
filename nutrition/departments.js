@@ -35,8 +35,18 @@ function of(aisle,...names){
   for(const n of names){const d=guess(n);if(d)return d}
   return /^meat & fish$/i.test(aisle)?'Meat & sausage':/^dry goods$/i.test(aisle)?'Pasta, rice & grains':'';
 }
+// What one bought thing of this name is, when the receipt does not say: 'pc' for what is sold one by one (a cucumber, a roll),
+// 'pack' for the rest (Speck, cheese, berries). Only a first guess; the core remembers what the user or a scan says.
+const SINGLE=/gurke|avocado|zitrone|limette|mango\b|ananas|melone|kiwi|granatapfel|banane|apfel|birne|orange|pfirsich|nektarine|kopfsalat|eisberg|hauptel|karfiol|blumenkohl|brokkoli|broccoli|zucchini|melanzani|aubergine|kurbis|sellerieknolle|kohlrabi|krautkopf|\bkohl\b|\blauch|porree|paprika(?!pulver|chips| ?mix| ?tri)|knoblauch|ingwer|susskartoffel|fenchel|chinakohl|cucumber|lemon|\blime\b|pineapple|melon|apple|pear|cauliflower|cabbage/,
+  LOAF=/semmel(?!brosel|wurfel|knodel)|weckerl|kornspitz|kipferl|croissant|krapfen|brot\b|baguette|ciabatta|striezel|\bzopf|langos|stangerl|brezel?\b|bagel|donut|muffin|leberkassemmel|riegel/,
+  PACKED=/toast|knacke|zwieback|aufback|wraps?\b|tortilla|scheiben|geschn|\bnetz|sackerl|\bschale|\btk\b|getrocknet|mus\b|saft|chips|\bmix\b|gewurz|butter|kase|aufstrich|brosel|glas\b|dose|ol\b|joghurt|jogurt|(?<!kopf|blatt|eisberg)salat\b|filet|\d ?(er|stk)\b/;
+function unit(name){
+  const t=clean(name);if(!t)return 'pc';
+  if(/sackerl|tasche|pfand(?!l)/.test(t))return 'pc';
+  return !PACKED.test(t)&&(SINGLE.test(t)||LOAF.test(t))?'pc':'pack';
+}
 const place=d=>d==='Frozen'?'freezer':['Dairy & eggs','Meat & sausage','Fish'].includes(d)?'fridge':'pantry';
-const Depts={NAMES,key:d=>KEY[d]||'other',guess,of,place,
+const Depts={NAMES,key:d=>KEY[d]||'other',guess,of,place,unit,
   order:(a,b)=>{const i=x=>{const n=NAMES.indexOf(x);return n<0?(x&&x!=='Other'?98:99):n};return i(a)-i(b)||a.localeCompare(b)}};
 if(typeof module!=='undefined'&&module.exports)module.exports=Depts;else root.Depts=Depts;
 })(typeof self!=='undefined'?self:this);

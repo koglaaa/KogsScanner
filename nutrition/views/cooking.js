@@ -94,7 +94,7 @@ function scanUse(r,n,lines,done){
     if(!open.length)return howMuch(r,n,f,lots(),lines,done,linked);
     open.sort((a,b)=>like(b.lot.name,f.name)-like(a.lot.name,f.name));
     const s=sheet({title:'Which pack are you using?',sub:f.name});
-    s.body(h('div',{class:'stack'},h('div',{class:'rows'},open.map(x=>row({title:x.lot.name,sub:P.LOC[x.lot.loc],fig:P.qfig(x.q,x.lot.unit),onclick:()=>{
+    s.body(h('div',{class:'stack'},h('div',{class:'rows'},open.map(x=>row({title:x.lot.name,sub:P.LOC[x.lot.loc],fig:P.qfig(x.q,P.lotUnit(x.lot)),onclick:()=>{
       if(run({t:'mark.link',name:x.lot.name,foodId:f.id},{say:'Linked. The values are now stored for good.',sheet:s})){s.close();howMuch(r,n,f,lots(),lines,done,true)}}}))),
       h('p',{class:'note'},'It is remembered, so the next scan finds it at once.')));
     s.foot(btn('None of these packs',()=>{s.close();howMuch(r,n,f,[],lines,done)}));
@@ -103,22 +103,22 @@ function scanUse(r,n,lines,done){
 function howMuch(r,n,f,lots,lines,done,linked){
   const mine=lines.find(l=>lots.some(x=>x.lot.id===l.lotId))||lines.find(l=>l.foodId===f.id),lot=lots.find(x=>x.lot.id===mine?.lotId)||lots[0]||null;
   f=P.food(f.id)||f;
-  const s=sheet({title:f.name,sub:lot?`${P.LOC[lot.lot.loc]}, ${P.qty(lot.q,lot.lot.unit)} left`:'Not in the pantry'});
+  const s=sheet({title:f.name,sub:lot?`${P.LOC[lot.lot.loc]}, ${P.lotQty(lot.q,lot.lot)} left`:'Not in the pantry'});
   const ings=KN.scale(r,n).ing,same=mine?.ing??ings.findIndex(i=>i.foodId===f.id||!i.foodId&&(like(i.n,f.name)||lot&&like(i.n,lot.lot.name)));
   const forI=h('select',{class:'in'},ings.map((i,j)=>h('option',{value:j},i.n+(i.q?', '+P.qty(i.q,KN.unit(i.u)||'pc'):''))),h('option',{value:''},'Something extra'));
   forI.value=same>=0?same:'';
-  const base=lot?lot.lot.unit:f.per,units=[...(lot?[[base,base==='pc'?'piece':base]]:[]),...P.unitsFor(f).filter(u=>!lot||u[0]!==base&&Food.conv(f,1,u[0],base)!==null)];
+  const base=lot?lot.lot.unit:f.per,units=[...(lot?[[base,P.isPack(lot.lot)?'pack':base==='pc'?'piece':base]]:[]),...P.unitsFor(f).filter(u=>!lot||u[0]!==base&&Food.conv(f,1,u[0],base)!==null)];
   const need=()=>{const i=ings[forI.value];if(forI.value===''||!i?.q)return null;const v=Food.conv(f,i.q,KN.unit(i.u)||'pc',base);return v===null?null:+v.toFixed(3)};
   const q0=mine&&mine.u===base?mine.q:need();
   const a=amount({food:f,units,q:q0??(['g','ml'].includes(base)?100:1),u:base,label:'How much',result:(q,u)=>{
     if(q===null)return 'Enter an amount.';if(!lot)return P.resultLine(f,q,u);
-    const x=Food.conv(f,q,u,base);return x>lot.q+.001?`Only ${P.qty(lot.q,base)} there.`:x>=lot.q-.001?'All of it':`${P.qty(+(lot.q-x).toFixed(2),base)} stays`}});
+    const x=Food.conv(f,q,u,base);return x>lot.q+.001?`Only ${P.lotQty(lot.q,lot.lot)} there.`:x>=lot.q-.001?'All of it':`${P.lotQty(+(lot.q-x).toFixed(2),lot.lot)} stays`}});
   forI.addEventListener('change',()=>{const v=need();if(v)a.set(v,base)});
   s.body(h('div',{class:'stack'},linked&&h('p',{class:'note'},'Linked. The values are now stored for good.'),a.el,ings.length>0&&field('Used for',forI)));
   s.foot(btn('Add to this dish',()=>{
     const g=a.get();if(!g)return s.error('Enter an amount above 0.');
     const x=lot?Food.conv(f,g.q,g.u,base):g.q;
-    if(lot&&x>lot.q+.001)return s.error(`Only ${P.qty(lot.q,base)} there.`);
+    if(lot&&x>lot.q+.001)return s.error(`Only ${P.lotQty(lot.q,lot.lot)} there.`);
     s.close();done({name:f.name,ing:forI.value===''?null:+forI.value,foodId:f.id,lotId:lot?.lot.id||null,q:+x.toFixed(3),u:lot?base:g.u,lots});
     if(!App.sheets)toast(`${f.name}: ${P.qty(g.q,g.u)}`);
   },'main'));
@@ -137,7 +137,7 @@ function finish(r,n,o={}){
     const from=h('select',{class:'in','aria-label':`${x.name}: taken from`,onchange:()=>{
       const l=x.lots.find(s=>s.lot.id===from.value);x.lotId=l?.lot.id||null;
       if(l){const v=Food.conv(l.food,x.q||0,x.u,l.lot.unit);if(v!==null)x.q=+v.toFixed(3);x.u=l.lot.unit;x.foodId=l.lot.foodId||x.foodId;drawLines();box.querySelectorAll('select')[j]?.focus()}}},
-      x.lots.map(s=>h('option',{value:s.lot.id},`${P.LOC[s.lot.loc]}, ${P.qty(s.q,s.lot.unit)}`)),h('option',{value:''},'Not from the pantry'));
+      x.lots.map(s=>h('option',{value:s.lot.id},`${P.LOC[s.lot.loc]}, ${P.lotQty(s.q,s.lot)}`)),h('option',{value:''},'Not from the pantry'));
     from.value=x.lotId||'';
     return h('div',{class:'ing'},h('b',null,x.name),ib('close','Not used: '+x.name,()=>{lines.splice(j,1);drawLines()}),h('div',{class:'ingq'},h('div',{class:'qu'},q,unit),from));
   }));incomplete()};

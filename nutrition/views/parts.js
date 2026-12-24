@@ -29,6 +29,11 @@ function qty(q,u,serving){ // "150 g", "1.2 kg", "2 pieces"
   if(u==='portion'&&serving)return n0(q,2)+' '+plural(q,'serving');
   return n0(q,q<10?2:1)+' '+(UNIT[u]?UNIT[u][q===1?0:1]:u);
 }
+// Stock without a weight counts in pieces inside; what one of them is, a pack or a piece, was said, scanned or guessed.
+const isPack=l=>l.unit==='pc'&&(l.pack??Depts.unit(l.name)==='pack');
+const guessed=l=>l.kind==='food'&&l.unit==='pc'&&(l.unitFrom?l.unitFrom==='guess':l.pack===undefined);
+const lotUnit=l=>isPack(l)?'pack':l.unit;
+const lotQty=(q,l,u=l.unit)=>qty(q,u===l.unit?lotUnit(l):u);
 const eur=c=>'€'+thin+(c/100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g,thin);
 const fig=(v,u,atLeast)=>h('span',{class:'fig'},atLeast&&h('span',{class:'al'},'at least'),v,u&&h('small',null,' '+u));
 const qfig=(q,u,serving)=>{const [a,...b]=qty(q,u,serving).split(' ');return a?fig(a,b.join(' ')):null};
@@ -183,6 +188,6 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
   setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
 
-window.P={disc,deptOf,deptDisc,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
+window.P={disc,deptOf,deptDisc,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();

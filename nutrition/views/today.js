@@ -91,13 +91,13 @@ const logged=(meal,s,after)=>x=>{if(run(x,{say:`Added to ${P.MEAL[meal].toLowerC
 
 // a cooked batch, or stock without a linked food
 function batchSheet(x,{d=App.today(),meal=P.mealNow(),after}={}){
-  const l=x.lot,U=l.unit,s=sheet({title:l.name,sub:P.qty(x.q,U)+' left, '+P.LOC[l.loc].toLowerCase()}),left=h('p',{class:'note','aria-live':'polite'});
+  const l=x.lot,U=P.lotUnit(l),s=sheet({title:l.name,sub:P.qty(x.q,U)+' left, '+P.LOC[l.loc].toLowerCase()}),left=h('p',{class:'note','aria-live':'polite'});
   const a=amount({food:null,units:[[U,U==='pc'?'piece':U]],q:Math.min(['g','ml'].includes(U)?100:1,x.q),u:U,onchange:g=>{left.textContent=g?Food.stockAfter(x,g.q):''},result:q=>{
     if(q===null)return 'Enter an amount.';
     if(q>x.q+.001)return `Only ${P.qty(x.q,U)} left.`;
     return P.track()==='none'?P.qty(q,U):`${P.qty(q,U)}: ${valText(l.n,l.partial,q)}`}});
   const mc=mealPick(d,meal);
-  s.body(h('div',{class:'stack'},h('div',null,a.el,left),mc.el));
+  s.body(h('div',{class:'stack'},h('div',null,a.el,left),U==='pack'&&h('p',{class:'note'},'The size of this pack is not known, so 1 is the whole pack. Enter 0.5 for half of it, or give the size in the pantry under “Counted in”.'),mc.el));
   s.foot(btn('Log as eaten',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');
     logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U})},'main'));
 }

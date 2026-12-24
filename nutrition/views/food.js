@@ -19,12 +19,12 @@ function lastUsed(f){
 // one portion of what is in stock: a serving, else a piece, else 100 g; never more than there is
 function onePortion(f,s){
   const fits=(q,u)=>{const x=conv(f,q,u,s.lot.unit);return x===null?null:x<=s.q+.001?{q,u}:{q:s.q,u:s.lot.unit}},has=x=>x&&x.q>0;
-  const known=has(f.serving)&&fits(1,'portion')||has(f.piece)&&fits(1,'pc')||s.lot.unit==='pc'&&fits(1,'pc');
+  const known=has(f.serving)&&fits(1,'portion')||has(f.piece)&&fits(1,'pc')||s.lot.unit==='pc'&&{q:Math.min(1,s.q),u:P.lotUnit(s.lot)};
   return known||{q:Math.min(100,s.q),u:s.lot.unit,guess:true};
 }
 // what logging does to the stock, in one sentence
-const stockAfter=(s,x)=>!s?'The pantry stays as it is.':x===null||x>s.q+.001?'':x>=s.q-.001?`Uses up the last of it (${P.LOC[s.lot.loc].toLowerCase()}).`:`Leaves ${P.qty(+(s.q-x).toFixed(2),s.lot.unit)} in the ${P.LOC[s.lot.loc].toLowerCase()}.`;
-const lotLine=s=>[P.LOC[s.lot.loc],P.qty(s.q,s.lot.unit)+' left',s.lot.date.d&&(s.lot.date.kind==='use_by'?'use by ':'best before ')+P.dshort(s.lot.date.d)].filter(Boolean).join(', ');
+const stockAfter=(s,x)=>!s?'The pantry stays as it is.':x===null||x>s.q+.001?'':x>=s.q-.001?`Uses up the last of it (${P.LOC[s.lot.loc].toLowerCase()}).`:`Leaves ${P.lotQty(+(s.q-x).toFixed(2),s.lot)} in the ${P.LOC[s.lot.loc].toLowerCase()}.`;
+const lotLine=s=>[P.LOC[s.lot.loc],P.lotQty(s.q,s.lot)+' left',s.lot.date.d&&(s.lot.date.kind==='use_by'?'use by ':'best before ')+P.dshort(s.lot.date.d)].filter(Boolean).join(', ');
 const stockText=f=>{
   const a=KN.available(P.st(),{foodId:f.id,name:f.name},App.today());
   if(!a.lots.length)return 'None at home';
@@ -110,7 +110,7 @@ function askStandard(s,f,list,ctx){
   const yes=x=>{if(run({t:'mark.link',name:x.name,foodId:f.id},{say:'Linked. The values are now stored for good.',sheet:s})){ctx.linked=true;on()}};
   const no=()=>{try{localStorage.setItem(NOT,JSON.stringify({...said(),[f.id]:[...said()[f.id]||[],...list.map(x=>x.key)]}))}catch{}on()};
   s.tall(false);s.title(f.name,P.foodSub(f));
-  const line=x=>`Bought ${x.times} times, last ${P.dnear(x.last)}`;
+  const line=x=>x.times===1?`Bought ${P.dnear(x.last)}`:`Bought ${x.times} times, last ${P.dnear(x.last)}`;
   s.body(h('div',{class:'stack'},h('p',{class:'lead'},one?`Is this your “${list[0].name}”?`:'Is this your …?'),
     one?h('p',{class:'soft'},line(list[0])):h('div',{class:'answers'},list.map(x=>h('button',{type:'button',class:'ans',onclick:()=>yes(x)},h('span',null,x.name,h('small',null,line(x)))))),
     h('p',{class:'note'},'The name is from your receipts. Once linked, every receipt brings the values along.')));
@@ -126,14 +126,14 @@ function eatForm(s,f,ctx){
   const sel=h('select',{class:'in',onchange:()=>{auto=false;tell()}},lots.map(x=>h('option',{value:x.lot.id},lotLine(x))),h('option',{value:''},'Not from the pantry'));
   let auto=!ctx.lotId;if(ctx.lotId)sel.value=ctx.lotId;
   const units=P.unitsFor(f);
-  if(lots.some(x=>x.lot.unit==='pc')&&!units.some(u=>u[0]==='pc'))units.push(['pc','piece']);
+  for(const x of lots)if(x.lot.unit==='pc'&&!units.some(u=>u[0]===P.lotUnit(x.lot)))units.push([P.lotUnit(x.lot),P.isPack(x.lot)?'pack':'piece']);
   const main=btn('Log as eaten',()=>{
     const g=a.get();if(!g){s.error('Enter an amount above 0.');a.input.focus();return}
     const lot=lots.find(x=>x.lot.id===sel.value);
     if(lot){
       const need=conv(f,g.q,g.u,lot.lot.unit);
       if(need===null){s.error(`This stock is counted in ${lot.lot.unit==='pc'?'pieces':lot.lot.unit}. Use that unit, or choose “Not from the pantry”.`);return}
-      if(need>lot.q+.001){s.error(`Only ${P.qty(lot.q,lot.lot.unit)} left there. Lower the amount or choose “Not from the pantry”.`);return}
+      if(need>lot.q+.001){s.error(`Only ${P.lotQty(lot.q,lot.lot)} left there. Lower the amount or choose “Not from the pantry”.`);return}
     }
     if(run({t:'diary.add',d,meal:meal.value,foodId:f.id,q:g.q,u:g.u,...(lot&&{lotId:lot.lot.id})},{say:`Added to ${P.MEAL[meal.value].toLowerCase()}`,sheet:s}))finish(ctx);
   },'main');

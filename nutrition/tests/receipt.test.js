@@ -215,3 +215,35 @@ test('a name corrected in the review is recognised on the next receipt',()=>{
   op({t:'food.save',id:'f1',food:{id:'me:1',name:'Whole milk',per:'ml',n:{kcal:64}}});op({t:'mark.link',id:'l1',name:'Milk',foodId:'me:1'});
   const [r]=Receipt.propose(s,{items:[item]});assert.deepEqual([r.name,r.printed,r.foodId],['Milk',item.name,'me:1']);
 });
+
+test('piece or pack: guessed from the name, corrected once, replaced by a scan, and learned for the next purchase', () => {
+  const b = { s: empty() };
+  const bill = (day, ...lines) => parse(['HOFER', ...lines, `${day}.12.2026 10:00`]);
+  const buy = (day, ...lines) => add(b, bill(day, ...lines));
+  const next = (...lines) => Receipt.propose(b.s, bill(20, ...lines));
+  const [speck, gurke] = next('SPECK 2,49', 'GURKE 0,79');
+  assert.deepEqual([speck.amount, speck.unitFrom, gurke.amount], [{ q: 1, u: 'pack' }, 'guess', { q: 1, u: 'pc' }]);
+  buy('01', 'SPECK 2,49', 'GURKE 0,79', 'KAESE 3,00');
+  const lot = n => Object.values(b.s.lots).filter(l => l.name === n).pop();
+  assert.deepEqual([lot('SPECK').unit, lot('SPECK').pack, lot('SPECK').unitFrom, KN.product(b.s, 'Speck').names], ['pc', true, 'guess', [{ name: 'SPECK', shops: ['Hofer'] }]]);
+
+  // a correction reaches the stock, wins over the guess and is known next time
+  step(b, 'unit.set', { lotId: lot('GURKE').id, pack: true, one: null });
+  assert.deepEqual([next('GURKE 0,79')[0].amount, next('GURKE 0,79')[0].unitFrom], [{ q: 1, u: 'pack' }, 'me']);
+  step(b, 'unit.set', { lotId: lot('KAESE').id, pack: true, one: { q: 0.2, u: 'kg' } });
+  assert.deepEqual([lot('KAESE').unit, KN.lotQty(b.s, lot('KAESE').id), KN.product(b.s, 'kaese').size], ['g', 200, { q: 200, u: 'g', from: 'me' }]);
+  assert.deepEqual(next('2 x 3,00', 'KAESE 6,00')[0].amount, { q: 400, u: 'g' });
+
+  // one purchase is enough to ask on a scan; its pack size counts from then on, also after it was corrected
+  const id = step(b, 'food.save', { food: { name: 'Speck geschnitten', code: '4061459990065', src: { p: 'off', id: 'x', at: 1, url: '' }, per: 'g', n: { kcal: 205 }, pack: { q: 120, u: 'g' } } }).id;
+  assert.equal(KN.standardFor(b.s, b.s.foods[id])[0].name, 'SPECK');
+  step(b, 'mark.link', { name: 'SPECK', foodId: id });
+  assert.deepEqual([lot('SPECK').unit, KN.lotQty(b.s, lot('SPECK').id)], ['g', 120]);
+  assert.deepEqual([next('SPECK 2,49')[0].amount, next('SPECK 2,49')[0].sizeFrom], [{ q: 120, u: 'g' }, 'scan']);
+  buy('08', 'SPECK 2,49');
+  step(b, 'food.save', { food: { ...b.s.foods[id], pack: { q: 150, u: 'g' } } });
+  assert.deepEqual(next('SPECK 2,49')[0].amount, { q: 150, u: 'g' });
+  assert.deepEqual([KN.product(b.s, 'SPECK').code, KN.product(b.s, 'SPECK').size.from], ['4061459990065', 'scan']);
+  const other = KN.mergeData(empty(), JSON.parse(JSON.stringify(KN.exportData(b.s, 1)))).state;
+  assert.deepEqual(other.marks, b.s.marks);
+});

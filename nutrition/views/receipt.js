@@ -103,7 +103,7 @@ function itemRow(r){
   const vals=r.food?[r.food.name!==r.name&&r.food.name,P.track()!=='none'&&r.food.n.kcal!=null&&`${P.nval('kcal',r.food.n.kcal)} kcal/100 ${r.food.per}`].filter(Boolean).join(', '):'';
   // what will happen to a row that was ticked or unticked by hand; same line, so nothing moves
   const why=r.group!=='no'?'':Receipt.isDeposit(r.printed||r.name)?'deposit':Receipt.isFood(r.printed||r.name)?'':'not food',info=h('small');
-  const say=()=>{info.textContent=[P.qty(r.q,r.u),r.group==='no'?r.stock?'into the '+P.LOC[r.loc].toLowerCase():why:!r.stock&&'not added',
+  const say=()=>{info.textContent=[P.qty(r.q,r.u)+(r.unitFrom==='guess'&&r.stock&&['pc','pack'].includes(r.u)?' (guess)':''),r.group==='no'?r.stock?'into the '+P.LOC[r.loc].toLowerCase():why:!r.stock&&'not added',
     r.date.d&&(r.date.kind==='use_by'?'use by ':'best before ')+P.dshort(r.date.d),r.std&&'standard item'].filter(Boolean).join(', ')};say();
   return h('div',{class:'row'},h('label',{class:'tick'},t),h('button',{type:'button',class:'tap flush',key:'rr-'+r.n,'aria-label':'Change '+r.name,onclick:()=>itemSheet(r)},
     h('span',{class:'rt'},h('b',null,r.name),info,vals&&h('small',null,vals)),
@@ -138,12 +138,12 @@ function headSheet(){
 }
 function byHand(line){
   const t=line?lineText(line):'',m=t.match(/(\d+)[.,](\d\d)\s*[A-D*]?$/);
-  itemSheet(mk({n:Math.max(-1,...cur.rows.map(r=>r.n))+1,name:(m?t.slice(0,m.index):t).trim(),count:1,cents:m?m[1]*100+ +m[2]:null,food:null,foodId:null,stock:true,loc:'pantry',itemId:null,amount:{q:1,u:'pc'}}),line||true);
+  itemSheet(mk({n:Math.max(-1,...cur.rows.map(r=>r.n))+1,name:(m?t.slice(0,m.index):t).trim(),count:1,cents:m?m[1]*100+ +m[2]:null,food:null,foodId:null,stock:true,loc:'pantry',itemId:null,amount:{q:1,u:line?Depts.unit((m?t.slice(0,m.index):t).trim()):'pack'}}),line||true);
 }
 // A linked food gives the size of one pack when the receipt only counted pieces.
 function sized(r,f){
   const n=r.count||1,one=f.pack?.q>0?f.pack:null;
-  return r.u==='pc'&&one&&one.u!=='pc'?{q:+(n*one.q).toFixed(3),u:one.u}:{q:r.q,u:r.u};
+  return ['pc','pack'].includes(r.u)&&one&&one.u!=='pc'?{q:+(n*one.q).toFixed(3),u:one.u}:{q:r.q,u:r.u};
 }
 function itemSheet(r,fresh){
   const s=sheet({title:fresh?'Add an item':r.name,sub:fresh?null:r.food&&r.food.name!==r.name?r.food.name:null}),name=input({value:r.name,autocapitalize:'sentences',maxlength:80});
@@ -157,8 +157,9 @@ function itemSheet(r,fresh){
   const drawFood=()=>fbox.replaceChildren(row({title:f?f.name:'Add nutrition values',sub:f?[P.foodSub(f),f.n.kcal!=null&&`${P.nval('kcal',f.n.kcal)} kcal/100 ${f.per}`].filter(Boolean).join(', '):'Choose the matching food once. The next receipt knows it.',lead:icon(f?'check':'search'),
     onclick:()=>Food.pickFood(`Which food is “${name.value.trim()||r.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get(),z=sized(g?{...r,...g}:r,f);a=make(z.q,z.u);abox.replaceChildren(a.el);drawFood()})}));
   drawFood();
+  const guess=r.unitFrom==='guess'&&['pc','pack'].includes(r.u)&&h('p',{class:'note'},`Guessed “${r.u==='pack'?'pack':'piece'}” from the name. Change it here and it is remembered for the next receipt.`);
   const buy=isBuy();
-  s.body(h('div',{class:'stack'},field('Name',name),abox,buy&&field('Price',price,'for all of it'),loc.el,fbox,date.el,
+  s.body(h('div',{class:'stack'},field('Name',name),abox,guess,buy&&field('Price',price,'for all of it'),loc.el,fbox,date.el,
     !fresh&&h('div',{class:'btns'},btn('Remove from this receipt',()=>{cur.rows=cur.rows.filter(x=>x!==r);s.close();App.redraw()},'red'))));
   s.foot(btn(fresh?'Add item':'Save changes',()=>{
     const g=a.get(),nm=name.value.trim(),t=price.input.value.trim(),neg=/^[-−–]/.test(t),v=t?KN.parseNum(t.replace(/^[-−–]\s*/,'')):null;
@@ -167,6 +168,8 @@ function itemSheet(r,fresh){
     if(t&&v===null){price.input.focus();return s.error('Enter the price like 2,49, or leave it empty.')}
     if(!date.ok())return s.error('Choose the date, or “No date”.');
     const moved=loc.value!==r.loc;
+    if(g.u!==r.u||fresh)r.unitFrom='me';
+    if(!['pc','pack'].includes(g.u)&&(g.u!==r.u||g.q!==r.q))r.sizeFrom=f&&f!==r.food?'scan':'me';
     Object.assign(r,{name:nm,q:g.q,u:g.u,cents:v===null?null:Math.round(v*100)*(neg?-1:1),loc:loc.value,date:date.get(),food:f,foodId:f?.id||null});
     if(moved&&r.group!=='no'||fresh)r.group=r.loc;
     if(fresh){cur.rows.push(r);cur.lines=cur.lines.filter(l=>l!==fresh)}
@@ -176,7 +179,7 @@ function itemSheet(r,fresh){
 function save(){
   const {rows,p,rid}=cur,buy=isBuy(),n=rows.filter(r=>r.stock).length;
   const op={t:'receipt.add',rid,kind:p.kind,store:cur.store||null,d:cur.d,...(cur.again&&{again:true}),
-    rows:rows.map(r=>({name:r.name,...(r.printed&&{printed:r.printed}),cents:r.cents,count:r.count||1,q:r.q,u:r.u,stock:r.stock,foodId:r.foodId||null,loc:r.loc,...(r.stock&&{date:r.date}),itemId:r.itemId||null}))};
+    rows:rows.map(r=>({name:r.name,...(r.printed&&{printed:r.printed}),cents:r.cents,count:r.count||1,unitFrom:r.unitFrom||'me',sizeFrom:r.sizeFrom||null,q:r.q,u:r.u,stock:r.stock,foodId:r.foodId||null,loc:r.loc,...(r.stock&&{date:r.date}),itemId:r.itemId||null}))};
   const more=queue.length;
   if(!run(op,{say:[n&&`${n} ${P.plural(n,'item')} in the pantry`,buy&&P.eur(Math.abs(sumOf()))+' spent'].filter(Boolean).join(', ')})){
     if(!cur.again&&rid&&KN.hasReceipt(P.st(),rid)){cur.again=true;App.redraw()}

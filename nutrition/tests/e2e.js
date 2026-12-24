@@ -269,6 +269,15 @@ const server=http.createServer((q,r)=>{
       await go('#receipt');await page.getByLabel('Text of the receipt').fill(slip(await day(0),['KICHERERB. 400G','0,95 A']).join('\n'));await b('Read this text').click();
       await page.getByText('Clever Kichererbsen, 118 kcal/100 g').waitFor();await page.getByText('standard item').waitFor();await shot('receipt-known');await b('Discard').click();
     });
+    await step('pack or piece: guessed, marked as a guess, corrected with a size and remembered',async()=>{
+      await go('#receipt');const read=async()=>{await page.getByLabel('Text of the receipt').fill(slip(await day(0),['SPECK','2,49 A'],['GURKE','0,79 A']).join('\n'));await b('Read this text').click()};
+      await read();await page.getByText('1 pack (guess)').waitFor();await page.getByText('1 piece (guess)').waitFor();await page.getByRole('button',{name:'Change SPECK'}).click();await top().getByText('Guessed “pack”').waitFor();await shot('unit-review');await b('Close').click();
+      await b('Add 2 items to the pantry').click();await toast('in the pantry');
+      await page.getByRole('button',{name:/^SPECK/}).click();await page.getByText('Guess, size not known').waitFor();await shot('unit-lot');await b('Change: Counted in').click();await top().getByText('SPECK (').waitFor();await shot('unit-sheet');
+      await top().getByLabel('One holds').fill('150 g');await b('Save and remember').click();await toast('Saved and remembered');assert.deepEqual(stockOf(await state(),/^SPECK/).map(x=>x.slice(0,2)),[[150,'g']]);await page.keyboard.press('Escape');
+      await go('#today');await b('Add to snack').click();await pick('Pantry');await top().getByRole('button',{name:/^GURKE/}).click();await top().getByText('Uses up the last of it').waitFor();await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+      await go('#receipt');await page.getByLabel('Text of the receipt').fill(slip(await day(-1),['SPECK','2,59 A']).join('\n'));await b('Read this text').click();await page.getByText('150 g').first().waitFor();await b('Discard').click();
+    });
     await step('pantry item without a food: link it for its values',async()=>{
       await go('#pantry');await page.getByRole('button',{name:/^BANANEN/}).click();await b('Add nutrition values').click();await top().getByLabel('Search for a food').fill('banane');await top().getByRole('button',{name:/^Banana/}).first().click();await toast('stored for good');
       assert.ok(Object.values((await state()).lots).find(l=>/banan/i.test(l.name)).foodId);await page.keyboard.press('Escape');

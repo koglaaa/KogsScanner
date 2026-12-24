@@ -1,10 +1,10 @@
 // Pantry: what is there, where, and until when.
 (function(){'use strict';
 const {h,icon,sheet,run,closeAll,Views,go}=App;
-const {btn,txt,ib,row,panel,input,choice,amount}=P;
+const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 let filter='all',query='',dept='',list=null;
 
-const line=s=>row({title:s.lot.name,lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,s.lot.unit),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
+const line=s=>row({title:s.lot.name,lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
 function groups(){
   const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
   const hit=all.filter(s=>(!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept)&&words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
@@ -39,7 +39,7 @@ Views.pantry={
 
 // ---- one item ----
 const find=id=>KN.stock(P.st(),App.today()).find(s=>s.lot.id===id);
-function units(s){const l=s.lot,f=s.food;return [[l.unit,({pc:'piece',portion:'portion'})[l.unit]||l.unit],...(f&&l.kind==='food'?P.unitsFor(f).filter(u=>u[0]!==l.unit&&Food.conv(f,1,u[0],l.unit)!==null):[])]}
+function units(s){const l=s.lot,f=s.food;return [[l.unit,P.isPack(l)?'pack':({pc:'piece',portion:'portion'})[l.unit]||l.unit],...(f&&l.kind==='food'?P.unitsFor(f).filter(u=>u[0]!==l.unit&&u[0]!==P.lotUnit(l)&&Food.conv(f,1,u[0],l.unit)!==null):[])]}
 function lotSheet(id){
   let s=find(id);if(!s)return;
   const sh=sheet({title:s.lot.name,sub:s.food&&P.foodSub(s.food)});
@@ -49,7 +49,8 @@ function lotSheet(id){
     const fact=(t,v,b,fn,sub)=>row({title:t,sub,fig:h('span',{class:'factv'},v),after:h('button',{type:'button',class:'txt',onclick:fn,'aria-label':`${b}: ${t}`},b)});
     sh.body(h('div',{class:'stack'},s.state==='blocked'&&P.warn('The use-by date has passed. It is left out of suggestions and cannot be eaten or cooked from here. If the date is wrong, change it.'),
       h('div',{class:'rows'},
-        fact('Left',P.qty(s.q,l.unit),'Correct amount',()=>part(s,'count')),
+        fact('Left',P.lotQty(s.q,l),'Correct amount',()=>part(s,'count')),
+        l.kind==='food'&&l.unit==='pc'&&fact('Counted in',P.isPack(l)?'Packs':'Pieces','Change',()=>unitSheet(s),P.guessed(l)?'Guess, size not known':'Size not known'),
         fact('Place',P.LOC[l.loc],'Move',()=>part(s,'move')),
         fact('Date',P.status(s),'Change',()=>dates(s)),
         l.kind==='batch'?row({title:'Cooked',fig:h('span',null,l.cooked?P.dweek(l.cooked):'')})
@@ -63,13 +64,28 @@ function lotSheet(id){
   }
   show();
 }
+// piece or pack, and what one holds; remembered for this product and used at the next purchase
+function unitSheet(s){
+  const l=s.lot,f=s.food,p=KN.product(P.st(),l.name,l.foodId),sh=sheet({title:'Piece or pack',sub:l.name});
+  const c=choice({label:`${l.name} comes as`,options:[['pack','Pack'],['pc','Piece']],value:P.lotUnit(l)}),size=input({placeholder:'150 g',autocapitalize:'off'});
+  const from=p.names.filter(n=>n.shops.length).map(n=>`${n.name} (${n.shops.join(', ')})`);
+  sh.body(h('div',{class:'stack'},P.guessed(l)&&h('p',{class:'soft'},'Guessed from the name. Your choice is remembered for the next receipt.'),c.el,
+    field('One holds',size,'optional, from the label'),h('p',{class:'note'},'With the size, the pantry counts in g or ml. Scanning the pack fills it in as well.'),
+    btn([icon('scan'),'Scan the pack'],()=>Food.pickFood(`Scan “${l.name}”`,x=>{if(run({t:'mark.link',name:l.name,foodId:x.id},{say:'Linked. Pack size and values are now stored for good.'}))sh.close()},{scan:true}),'',{hidden:!!f}),
+    from.length>0&&h('p',{class:'note'},'Known from receipts as '+P.list(from)+'.')));
+  sh.foot(btn('Save and remember',()=>{
+    const t=size.value.trim(),one=t?KN.parseQty(t):null;
+    if(t&&!one)return sh.error('Write the size like “150 g”, “1 l” or “6 pieces”.');
+    if(run({t:'unit.set',lotId:l.id,pack:c.value==='pack',one},{say:'Saved and remembered',sheet:sh}))sh.close();
+  },'main'));
+}
 const WHAT={use:['Take out','Take out','For cooking or for someone else. Nothing is written to the diary.'],count:['Correct amount','Save new amount','How much is really left?'],waste:['Throw away','Throw away','Counted under “Thrown away” in the week.'],move:['Move','Move',null]};
 function part(s,what){
   const l=s.lot,[title,go,note]=WHAT[what],sh=sheet({title,sub:l.name});
   const a=amount({food:s.food,units:units(s),q:s.q,u:l.unit,label:what==='count'?'Left now':'How much',result:(q,u)=>{
     const x=q===null?null:Food.conv(s.food,q,u,l.unit);if(x===null)return 'Enter an amount.';
-    if(what==='count')return `Before: ${P.qty(s.q,l.unit)}`;
-    return x>s.q+.001?`Only ${P.qty(s.q,l.unit)} there.`:x>=s.q-.001?'All of it':`${P.qty(Math.round((s.q-x)*100)/100,l.unit)} stays`}});
+    if(what==='count')return `Before: ${P.lotQty(s.q,l)}`;
+    return x>s.q+.001?`Only ${P.lotQty(s.q,l)} there.`:x>=s.q-.001?'All of it':`${P.lotQty(Math.round((s.q-x)*100)/100,l)} stays`}});
   if(what==='use'&&s.q>1&&!['g','ml'].includes(l.unit))a.set(1,l.unit);
   const loc=what==='move'&&P.place(l.loc==='freezer'?'fridge':'freezer',null,'Where to'),date=what==='move'&&P.dateForm(l.date);
   sh.body(h('div',{class:'stack'},note&&h('p',{class:'soft'},note),a.el,loc&&loc.el,date&&date.el));
@@ -77,8 +93,8 @@ function part(s,what){
     const zero=what==='count'&&KN.parseNum(a.input.value)===0,g=a.get();
     if(!g&&!zero)return sh.error('Enter an amount above 0.');
     const x=zero?0:Food.conv(s.food,g.q,g.u,l.unit);
-    if(what!=='count'&&x>s.q+.001)return sh.error(`Only ${P.qty(s.q,l.unit)} there.`);
-    const left=Math.max(0,Math.round((s.q-x)*1000)/1000),t=P.qty(zero?0:g.q,zero?l.unit:g.u);
+    if(what!=='count'&&x>s.q+.001)return sh.error(`Only ${P.lotQty(s.q,l)} there.`);
+    const left=Math.max(0,Math.round((s.q-x)*1000)/1000),t=P.lotQty(zero?0:g.q,l,zero?l.unit:g.u);
     let op,say;
     if(what==='count')[op,say]=[{t:'lot.set',lotId:l.id,q:x,why:'correct'},`Now ${t}`];
     if(what==='use')[op,say]=[{t:'lot.set',lotId:l.id,q:left,why:'correct'},`Took out ${t}`];

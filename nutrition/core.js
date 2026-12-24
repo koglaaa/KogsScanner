@@ -435,7 +435,9 @@ function addStock(tx, food, name, op, extra) {
   const amount = stockAmount(food, positive(op.q), op.u);
   const loc = place(extra.loc || 'pantry');
   return newLot(tx, {
-    foodId: food ? food.id : null, name, unit: amount.unit, loc, date: lotDate(extra.date),
+    foodId: food ? food.id : null, name, unit: amount.unit, loc,
+    // counted in packs whose weight is not known; for everything that adds up, one pack is one piece
+    ...(amount.unit === 'pc' && { pack: knownUnit(op.u) === 'pack' && !food?.pack, unitFrom: extra.unitFrom || 'me' }), date: lotDate(extra.date),
     bought: extra.bought || null, opened: extra.opened || null, frozen: loc === 'freezer' ? tx.today : null
   }, positive(amount.q), 'add');
 }
@@ -598,11 +600,15 @@ function rowAmount(row) {
   return { n, q, u: knownUnit(row.u), given: q };
 }
 
+// Where a unit or a size comes from. A correction ('me') wins over a scan, a scan over a guess.
+const SOURCES = ['guess', 'receipt', 'scan', 'me'];
+
 function addRow(tx, row, head) {
   if (!isObj(row)) fail('bad_input', 'A row is needed.');
   const name = text(row.name);
   if (!name) fail('bad_input', 'A name is needed.');
   const { n, q, u, given } = rowAmount(row);
+  const from = SOURCES.includes(row.unitFrom) ? row.unitFrom : 'me';
   const cents = price(row.cents);
   const loc = place(row.loc || 'pantry');
   const food = row.foodId ? useFood(tx, row.foodId) : null;
@@ -613,13 +619,20 @@ function addRow(tx, row, head) {
     buyId = tx.create('buys', { name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid }).id;
   }
   if (item) settleItem(tx, item, food, q, u);
-  const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d }).id : null;
+  const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }).id : null;
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
-    const known = { foodId, one: oneOf(food, given, u, n, old?.one || null), loc, stock: !!row.stock };
-    putMark(tx, name, known);
+    // a size that came from the linked food stays with the food, so a corrected pack counts next time
+    const learned = row.sizeFrom === 'scan' ? null : oneOf(food, given, u, n, null);
+    const known = {
+      foodId, one: learned || old?.one || null, sizeFrom: learned ? (SOURCES.includes(row.sizeFrom) ? row.sizeFrom : 'receipt') : old?.sizeFrom || null,
+      loc, stock: !!row.stock, ...(['pc', 'pack'].includes(u) && { pack: u === 'pack', unitFrom: from })
+    };
+    // when a shop last printed this name; the record of a name grows with every purchase
+    const seen = m => (head.kind === 'receipt' && head.store ? { shops: { ...m?.shops, [head.store]: head.d } } : {});
+    putMark(tx, name, { ...known, ...seen(old) });
     // the shop prints the same name next time, also when it was corrected here
-    if (row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { ...known, as: name });
+    if (row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { ...known, ...seen(markOf(tx.state, text(row.printed))), as: name });
   }
   return { buyId, lotId };
 }
@@ -658,6 +671,29 @@ const OPS = {
     const food = useFood(tx, foodId);
     if ((lot.unit === 'g' || lot.unit === 'ml') && lot.unit !== food.per) fail('bad_unit', `This food is measured in ${food.per}.`);
     linkLot(tx, lot, food);
+    return { id: lot.id };
+  },
+  // Corrects how stock is counted: a pack or a piece, and what one holds. Reaches all stock of this name and is remembered.
+  'unit.set'(tx, { lotId, pack, one }) {
+    const lot = need(tx, 'lots', lotId);
+    if (lot.kind !== 'food' || lot.unit !== 'pc') fail('bad_unit', 'This stock already has a weight.');
+    const id = markId(lot.name), food = findFood(tx.state, lot.foodId);
+    const size = one ? toBase(null, positive(one.q), knownUnit(one.u)) || fail('bad_unit', 'Enter the size in g, ml or pieces.') : null;
+    if (size && size.u !== 'pc' && food && size.u !== food.per) fail('bad_unit', `This food is measured in ${food.per}.`);
+    const same = l => l.kind === 'food' && l.unit === 'pc' && (lot.foodId ? l.foodId === lot.foodId : !l.foodId && markId(l.name) === id);
+    for (const l of Object.values(tx.state.lots).filter(same)) {
+      const patch = { unitFrom: 'me' };
+      if (size) {
+        const have = lotQty(tx.state, l.id);
+        move(tx, l.id, have * size.q - have, 'correct', l.id);
+        Object.assign(patch, { unit: size.u, pack: false, converted: { at: tx.now, factor: size.q } });
+      } else patch.pack = !!pack;
+      tx.update('lots', l, patch);
+    }
+    const known = { pack: !!pack, unitFrom: 'me', ...(size && { one: { q: r3(size.q), u: size.u }, sizeFrom: 'me' }) };
+    const marks = Object.values(tx.state.marks).filter(m => m.id === id || (m.as && markId(m.as) === id) || (lot.foodId && m.foodId === lot.foodId));
+    for (const m of marks) tx.update('marks', m, known);
+    if (!marks.length) putMark(tx, lot.name, { ...known, foodId: lot.foodId, loc: lot.loc });
     return { id: lot.id };
   },
   'mark.link'(tx, { name, foodId }) {
@@ -999,8 +1035,24 @@ function suggest(state, today, { maxMin } = {}) {
 
 /* ---------- standard items ---------- */
 
+// Everything known about one product under any of its names: the food (barcode, values), what the shops print, unit and size with their source.
+function product(state, name, foodId = null) {
+  const own = markOf(state, name), root = own?.as || text(name), id = markId(root), top = markOf(state, root) || own;
+  const food = findFood(state, foodId || top?.foodId);
+  const marks = Object.values(state.marks || {}).filter(m => m.id === id || (m.as && markId(m.as) === id) || (food && m.foodId === food.id));
+  const pack = food?.pack ? toBase(food, 1, 'pack') : null;
+  const mine = marks.find(m => m.one && m.sizeFrom === 'me'), told = marks.find(m => m.one);
+  const size = mine ? { ...mine.one, from: 'me' } : pack ? { q: pack.q, u: pack.u, from: food.src?.p === 'me' ? 'me' : 'scan' } : told ? { ...told.one, from: told.sizeFrom || 'receipt' } : null;
+  const unitMark = marks.find(m => m.unitFrom === 'me') || marks.find(m => typeof m.pack === 'boolean');
+  return {
+    name: root, foodId: food ? food.id : null, code: food?.code || null, size,
+    unit: unitMark ? { pack: unitMark.pack, from: unitMark.unitFrom || 'guess' } : null,
+    names: marks.map(m => ({ name: m.name, shops: Object.keys(m.shops || {}).sort() }))
+  };
+}
+
 // Bought in two different purchases (receipts, else days). Derived every time, never stored.
-function standards(state) {
+function standards(state, least = 2) {
   const groups = new Map();
   for (const buy of Object.values(state.buys)) {
     const mark = markOf(state, buy.name);
@@ -1015,7 +1067,7 @@ function standards(state) {
   const shop = Object.values(state.shop);
   const out = [];
   for (const { key, food, buys, purchases } of groups.values()) {
-    if (purchases.size < 2) continue;
+    if (purchases.size < least) continue;
     const newest = buys.sort((a, b) => a.d.localeCompare(b.d) || a.at - b.at)[buys.length - 1];
     const ids = new Set(buys.map(b => markId(b.name)));
     const mark = [...buys].reverse().map(b => markOf(state, b.name)).find(Boolean) || null;
@@ -1048,7 +1100,8 @@ function standardFor(state, food) {
   const brand = words(food?.brand || '');
   const pack = food?.pack ? toBase(food, 1, 'pack') : null;
   const out = [];
-  for (const s of standards(state)) {
+  // one purchase is enough to ask whether a scanned pack is what a receipt named
+  for (const s of standards(state, 1)) {
     if (s.foodId) continue;
     const parts = words(s.name);
     const fit = (w, list) => Math.max(0, ...list.map(x => wordFit(w, x)));
@@ -1121,6 +1174,7 @@ const VALID = {
   shop: r => isStr(r.name) && Array.isArray(r.need) && (r.q === null || isNum(r.q)),
   buys: r => isStr(r.name) && isYmd(r.d) && (r.cents === null || Number.isInteger(r.cents)) && isNum(r.q) && strOrNull(r.rid),
   marks: r => r.id.startsWith('m:') && isStr(r.name) && strOrNull(r.foodId) && LOCS.includes(r.loc) && typeof r.stock === 'boolean' &&
+    (r.pack === undefined || typeof r.pack === 'boolean') && (r.shops === undefined || isObj(r.shops)) &&
     (r.one === null || (isObj(r.one) && isNum(r.one.q) && r.one.q > 0 && ['g', 'ml', 'pc'].includes(r.one.u))),
   hints: () => true,
   moves: r => isStr(r.lotId) && isNum(r.q) && WHY.includes(r.why)
@@ -1249,7 +1303,7 @@ const KN = {
   scale, recipeN, recipePortion, missing, suggest, shopText, hints,
   ymd, addDays, monday,
   exportData, mergeData, recipesFromKalender, recipesToKalender,
-  normName: norm, markId, hasReceipt, standards, standardFor
+  normName: norm, markId, hasReceipt, standards, standardFor, product
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = KN; else root.KN = KN;
 })(typeof self !== 'undefined' ? self : this);

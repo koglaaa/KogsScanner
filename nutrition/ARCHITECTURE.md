@@ -113,3 +113,13 @@ Receipts fill the pantry; barcodes are mainly for cooking. An item bought in **2
 - `sync.js` is a copy of the shared KRG Sync client; `views/syncing.js` holds settings, timing and the page More > Sync. Address and key live only in localStorage `kogsnutrition-sync`: never in the state, the backup file or this repository.
 - `Store.merge` saves what came from elsewhere without undo; listeners get `remote = true`, and a redraw waits while someone is typing.
 - Undo always saves `Sync.revert(…)`: tombstones, new dates and opposite stock moves, so other devices follow. Every new table must be added to `TABLES` in `sync.js` too.
+
+## What the app learns about a product (24.12.2026, fourth update)
+The groundwork for getting better with every purchase. One record per printed name in `marks` (synced and in the backup); names of one product hang together by `as` (corrected name) and `foodId` (barcode and values).
+- Mark fields added: `pack:bool` + `unitFrom:'guess'|'me'` (what one bought item is), `one` + `sizeFrom:'receipt'|'me'` (what it holds), `shops:{shop: last day}`. Unknown fields survive older versions. A size that comes from the scanned food is not copied: the food's `pack` stays the source, so correcting it counts at once.
+- Order for the unit: correction, else the guess `Depts.unit(name)`. Order for the size: printed on this receipt, correction, scanned pack, earlier receipt. A pack without a known size is never given a weight.
+- Stock keeps the unit `pc` inside; lots carry `pack` and `unitFrom`, `P.lotUnit(lot)` gives the word. Lots without `pack` (older data) are guessed when shown.
+- op `unit.set {lotId, pack, one|null}`: corrects all uncounted stock of the product and its marks. `mark.link` turns packs into g/ml when the scanned food has a pack size. `KN.product(state, name)` → `{name, foodId, code, size:{q,u,from}, unit:{pack,from}, names:[{name, shops}]}`.
+- `standardFor` asks "Is this your …?" from the first purchase on, no longer from the second.
+- Diary: `diary.add {recipeId, q, u:'portion'}` logs a portion of a recipe without touching stock; with cooked portions in stock the batch is used instead.
+- Open: spending into Morrow Ledger. `buys` hold shop, day, cents after discounts, item name and `rid` (stable per receipt); sum by `rid` and use it as the key, so nothing counts twice. The printed total is not stored when it differs from the items.

@@ -2,6 +2,7 @@
 (function (root) {
 'use strict';
 const KN = typeof module !== 'undefined' && module.exports ? require('./core.js') : root.KN;
+const Depts = typeof module !== 'undefined' && module.exports ? require('./departments.js') : root.Depts;
 
 const MAX_TEXT = 200000, MAX_LINES = 5000, MAX_ITEMS = 200, MAX_NAME = 80;
 const bad = () => { throw new KN.KNError('bad_input', 'This is not a readable receipt.'); };
@@ -445,13 +446,19 @@ function propose(state, parsed) {
     const key = KN.markId(it.name);
     const mark = state.marks && own.call(state.marks, key) ? state.marks[key] : null;
     const food = mark ? foodOf(mark.foodId) : byName.get(key) || null;
-    const one = it.q !== null ? { q: it.q, u: it.u } : mark?.one || null;
-    const amount = one ? { q: r3(one.q * it.count), u: one.u } : { q: it.count, u: 'pc' };
+    // the size ("1 piece" is none): what this receipt prints, else a correction, else the pack of the scanned food, else what an earlier receipt said
+    const packed = food?.pack ? KN.toBase(food, 1, 'pack') : null;
+    const [one, sizeFrom] = it.q !== null && !(it.q === 1 && it.u === 'pc') ? [{ q: it.q, u: it.u }, 'receipt'] : mark?.one && (mark.sizeFrom === 'me' || !packed) ? [mark.one, mark.sizeFrom || 'receipt']
+      : packed ? [packed, 'scan'] : [null, null];
+    // without a size it is a count of pieces or packs: as remembered, else guessed from the name
+    const told = mark && typeof mark.pack === 'boolean' && mark.unitFrom === 'me';
+    const unit = told ? (mark.pack ? 'pack' : 'pc') : Depts.unit(mark?.as || it.name);
+    const amount = one ? { q: r3(one.q * it.count), u: one.u } : { q: it.count, u: unit };
     const wanted = open.find(i => !settled.has(i.id) &&
       ((food && i.foodId === food.id) || KN.markId(i.name) === key || (mark?.as && KN.markId(i.name) === KN.markId(mark.as)) || (food && KN.markId(i.name) === KN.markId(food.name))));
     if (wanted) settled.add(wanted.id);
     return {
-      ...it, name: mark?.as || it.name, printed: it.name, key, stock: mark ? mark.stock : it.food, foodId: food ? food.id : null, food, amount,
+      ...it, name: mark?.as || it.name, printed: it.name, key, stock: mark ? mark.stock : it.food, foodId: food ? food.id : null, food, amount, unitFrom: one ? null : told ? 'me' : 'guess', sizeFrom,
       loc: mark ? mark.loc : it.loc, itemId: wanted ? wanted.id : null, known: !!(mark || food)
     };
   });
