@@ -52,35 +52,76 @@ Views.today={
   }};
 
 // ---- add something to a meal ----
+let addTab='recent'; // stays while the app is open
 function addSheet(d,m){
   const name=P.MEAL[m].toLowerCase(),s=sheet({title:'Add to '+name,sub:d===App.today()?null:P.dweek(d),tall:true});
-  const ctx={d,meal:m};
-  const batches=KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='batch'&&x.state!=='blocked');
+  const ctx={d,meal:m},all=KN.stock(P.st(),App.today()),home=all.filter(x=>x.state!=='blocked'),blocked=all.length-home.length;
+  const batches=home.filter(x=>x.lot.kind==='batch'),foods=home.filter(x=>x.lot.kind!=='batch');
+  const recipes=Object.values(P.st().recipes).sort((a,b)=>b.fav-a.fav||a.name.localeCompare(b.name));
   const foodRow=f=>{const u=Food.lastUsed(f),n=KN.nutrients(f,u.q,u.u);return row({title:f.name,sub:[f.brand,P.qty(u.q,u.u,true)].filter(Boolean).join(', '),fig:P.track()!=='none'&&n.kcal!==null?P.fig(P.nval('kcal',n.kcal),'kcal'):null,onclick:()=>Food.openFood(f,ctx)})};
+  const lotRow=x=>row({title:x.lot.name,sub:x.lot.kind==='batch'?`Cooked, ${P.qty(x.q,'portion')} left, ${P.LOC[x.lot.loc].toLowerCase()}`:Food.lotLine(x),
+    lead:x.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(x.lot)),onclick:()=>x.food&&x.lot.kind==='food'?Food.openFood(x.food,{...ctx,lotId:x.lot.id}):batchSheet(x,ctx)});
+  const recipeRow=r=>{const left=batches.filter(x=>x.lot.recipeId===r.id).reduce((a,x)=>a+x.q,0),k=KN.recipePortion(P.st(),r).partial.kcal;
+    return row({title:r.name,sub:left?`Recipe, ${P.qty(left,'portion')} cooked`:'Recipe, 1 portion',lead:P.deptDisc(Views.cook.mainDept(r)),fig:P.track()!=='none'?P.sfig('kcal',k):null,onclick:()=>recipeSheet(r,ctx)})};
   const group=(t,rows)=>rows.length?h('div',{class:'sect'},h('h3',null,t),h('div',{class:'rows'},rows)):null;
-  const f=Food.finder({ctx,pick:x=>Food.openFood(x,ctx),start:()=>{
-    const fav=Object.values(P.st().foods).filter(x=>x.fav).sort((a,b)=>a.name.localeCompare(b.name)),rec=Food.recent(12).filter(x=>!x.fav);
+  const tabs={
+    recent:()=>{const fav=Object.values(P.st().foods).filter(x=>x.fav).sort((a,b)=>a.name.localeCompare(b.name)),rec=Food.recent(12).filter(x=>!x.fav);
+      return [group('Cooked portions',batches.map(lotRow)),group('Favourites',fav.map(foodRow)),group('Recent',rec.map(foodRow)),
+        !fav.length&&!rec.length&&!batches.length&&h('p',{class:'soft'},'Type a name above. 106 basic foods such as Apfel or Reis are built in, and what you use shows up here next time.')]},
+    recipes:()=>recipes.length?h('div',{class:'rows'},recipes.map(recipeRow)):h('p',{class:'soft'},'No recipes yet. Add some under Cook.'),
+    pantry:()=>[home.length?h('div',{class:'rows'},[...batches,...foods].map(lotRow)):h('p',{class:'soft'},'Nothing in the pantry.'),
+      blocked>0&&h('p',{class:'note'},`${blocked} ${P.plural(blocked,'item')} past the use-by date ${blocked===1?'is':'are'} not listed.`)]};
+  const own=t=>{const w=KN.normName(t).split(' ').filter(Boolean),hit=n=>w.every(x=>KN.normName(n).includes(x));
+    return [...[...batches,...foods].filter(x=>hit([x.lot.name,x.food?.brand,x.food?.de].filter(Boolean).join(' '))).slice(0,5).map(lotRow),...recipes.filter(r=>hit(r.name)).slice(0,5).map(recipeRow)]};
+  const f=Food.finder({ctx,own,placeholder:'Food, recipe or pantry item',pick:x=>Food.openFood(x,ctx),start:()=>{
+    const box=h('div',{class:'stack'}),show=k=>{addTab=k;box.replaceChildren(...[tabs[k]()].flat(9).filter(Boolean))};show(addTab);
     return h('div',{class:'stack'},
       h('div',{class:'btns three'},h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={d,meal:m,label:'Adding to '+name,back:'#today'};go('#scan')}},'Scan barcode'),
         btn('Type in calories',()=>quickSheet(d,m)),btn('Copy a past meal',()=>copySheet(d,m))),
-      group('Cooked portions',batches.map(x=>row({title:x.lot.name,sub:P.qty(x.q,'portion')+' left, '+P.LOC[x.lot.loc].toLowerCase(),onclick:()=>batchSheet(x,ctx)}))),
-      group('Favourites',fav.map(foodRow)),group('Recent',rec.map(foodRow)),
-      !fav.length&&!rec.length&&!batches.length&&h('p',{class:'soft'},'Type a name above. 106 basic foods such as Apfel or Reis are built in, and what you use shows up here next time.'))}});
+      choice({label:'Choose from',hide:true,cls:'tabs',options:[['recent','Recent'],['recipes','Recipes'],['pantry','Pantry']],value:addTab,onchange:show}).el,box)}});
   s.body(h('div',{class:'stack'},f.form,f.out));
 }
+// "384 kcal, 21 g protein" for q portions; a sum with unknown parts says "at least"
+function valText(n,partial,q){
+  const part=(k,u)=>n?.[k]!=null?P.nval(k,n[k]*q)+u:partial?.[k]?.v!=null?'at least '+P.nval(k,partial[k].v*q)+u:null;
+  return [part('kcal',' kcal'),part('protein',' g protein')].filter(Boolean).join(', ')||'no values known';
+}
+const mealPick=(d,meal)=>choice({label:'Meal'+(d===App.today()?'':', '+P.dweek(d)),options:Object.entries(P.MEAL),value:meal});
+const logged=(meal,s,after)=>x=>{if(run(x,{say:`Added to ${P.MEAL[meal].toLowerCase()}`,sheet:s})){closeAll();after?.()}};
+
 // a cooked batch, or stock without a linked food
 function batchSheet(x,{d=App.today(),meal=P.mealNow(),after}={}){
-  const l=x.lot,U=l.unit,s=sheet({title:l.name,sub:P.qty(x.q,U)+' left, '+P.LOC[l.loc].toLowerCase()});
-  const a=amount({food:null,units:[[U,U==='pc'?'piece':U]],q:['g','ml'].includes(U)?x.q:Math.min(1,x.q),u:U,result:q=>{
+  const l=x.lot,U=l.unit,s=sheet({title:l.name,sub:P.qty(x.q,U)+' left, '+P.LOC[l.loc].toLowerCase()}),left=h('p',{class:'note','aria-live':'polite'});
+  const a=amount({food:null,units:[[U,U==='pc'?'piece':U]],q:Math.min(['g','ml'].includes(U)?100:1,x.q),u:U,onchange:g=>{left.textContent=g?Food.stockAfter(x,g.q):''},result:q=>{
     if(q===null)return 'Enter an amount.';
     if(q>x.q+.001)return `Only ${P.qty(x.q,U)} left.`;
-    if(P.track()==='none')return P.qty(q,U);
-    const n=l.n||{},b=[n.kcal!=null&&P.nval('kcal',n.kcal*q)+' kcal',n.protein!=null&&P.nval('protein',n.protein*q)+' g protein'].filter(Boolean);
-    return `${P.qty(q,U)}: ${b.length?b.join(', '):l.partial?'values not complete':'no values known'}`}});
-  const mc=choice({label:'Meal'+(d===App.today()?'':', '+P.dweek(d)),options:Object.entries(P.MEAL),value:meal});
-  s.body(h('div',{class:'stack'},a.el,mc.el));
+    return P.track()==='none'?P.qty(q,U):`${P.qty(q,U)}: ${valText(l.n,l.partial,q)}`}});
+  const mc=mealPick(d,meal);
+  s.body(h('div',{class:'stack'},h('div',null,a.el,left),mc.el));
   s.foot(btn('Log as eaten',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');
-    if(run({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U},{say:`Added to ${P.MEAL[mc.value].toLowerCase()}`,sheet:s})){closeAll();after?.()}},'main'));
+    logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U})},'main'));
+}
+// one portion of a recipe: from cooked portions when there are some, else in the diary only
+function recipeSheet(r,{d=App.today(),meal=P.mealNow(),after}={}){
+  const val=KN.recipePortion(P.st(),r),lots=KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='batch'&&x.lot.recipeId===r.id&&x.state!=='blocked');
+  const s=sheet({title:r.name,sub:'Recipe'}),left=h('p',{class:'note','aria-live':'polite'});
+  let auto=true;
+  const sel=h('select',{class:'in',onchange:()=>{auto=false;a.update()}},lots.map(x=>h('option',{value:x.lot.id},`Cooked ${P.dnear(x.lot.cooked)}: ${Food.lotLine(x)}`)),h('option',{value:''},'Not from the pantry'));
+  const lot=()=>lots.find(x=>x.lot.id===sel.value)||null;
+  const bare=r.ing.filter(i=>i.q===null).map(i=>i.n);
+  const a=amount({food:null,units:[['portion','portion']],q:1,u:'portion',result:q=>{
+    if(auto)sel.value=lots.find(x=>x.q>=(q||0)-.001)?.lot.id||'';
+    const x=lot();left.textContent=x?q?Food.stockAfter(x,q):'':lots.length?'The pantry stays as it is.':'No cooked portions at home, so only the diary changes. The ingredients stay in the pantry.';
+    if(q===null)return 'Enter an amount.';
+    if(x&&q>x.q+.001)return `Only ${P.qty(x.q,'portion')} left there.`;
+    return P.track()==='none'?P.qty(q,'portion'):`${P.qty(q,'portion')}: ${x?valText(x.lot.n,x.lot.partial,q):valText(val.n,val.partial,q)}`}});
+  const mc=mealPick(d,meal);
+  s.body(h('div',{class:'stack'},a.el,mc.el,h('div',null,lots.length?field('Take it from',sel):null,left),
+    !lots.length&&P.track()!=='none'&&bare.length>0&&h('p',{class:'note'},`Not counted, because the recipe gives no amount: ${P.list(bare)}.`)));
+  s.foot(h('div',{class:'btns'},d===App.today()&&btn('I just cooked it',()=>{s.close();Cooking.justCooked(r,{meal:mc.value,after})}),
+    btn('Log as eaten',()=>{const g=a.get(),x=lot();if(!g)return s.error('Enter an amount above 0.');
+      if(x&&g.q>x.q+.001)return s.error(`Only ${P.qty(x.q,'portion')} left there. Lower the amount or choose “Not from the pantry”.`);
+      logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,q:g.q,u:'portion',...(x?{lotId:x.lot.id}:{recipeId:r.id})})},'main')));
 }
 function quickSheet(d,m){
   const s=sheet({title:'Type in calories',sub:'For '+P.MEAL[m].toLowerCase()});
@@ -109,7 +150,7 @@ function copySheet(d,m){
 }
 function entrySheet(id){
   const e=P.st().diary[id];if(!e)return;
-  const f=P.food(e.foodId),s=sheet({title:e.name,sub:e.moveIds.length?'Taken from the pantry':null});
+  const f=P.food(e.foodId),s=sheet({title:e.name,sub:e.moveIds.length?'Taken from the pantry':'Nothing taken from the pantry'});
   let a=null;
   if(e.q){
     const base=f?P.unitsFor(f):[],units=[...base,[e.u,({pc:'piece',portion:e.foodId?'serving':'portion'})[e.u]||e.u]].filter((u,i,l)=>l.findIndex(v=>v[0]===u[0])===i&&(u[0]===e.u||Food.conv(f,1,u[0],e.u)!==null));
@@ -128,5 +169,5 @@ function entrySheet(id){
       const op={t:'diary.edit',entryId:id,d:d.value,meal:mc.value,note:note.value,...(g&&(g.q!==e.q||g.u!==e.u)?g:{})};
       if(run(op,{say:'Saved',sheet:s}))s.close()},'main')));
 }
-window.Diary={batchSheet};
+window.Diary={batchSheet,recipeSheet};
 })();

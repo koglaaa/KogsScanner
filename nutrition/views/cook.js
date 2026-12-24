@@ -45,7 +45,7 @@ function detail(r,title){
     panel(title&&{title,lead:P.deptDisc(mainDept(r))},P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
       h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
       avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
-      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),
+      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
         btn(lack.length?`Put ${lack.length} missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:lack.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:(m.short||m.need)?.q??null,u:(m.short||m.need)?.u||'pc',aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${lack.length} on the shopping list`}),'',{disabled:!lack.length})))),
     panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
       return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
@@ -54,7 +54,7 @@ function detail(r,title){
     r.note&&panel({title:'Note'},h('div',{class:'pbody'},h('p',null,r.note)))].filter(Boolean);
 }
 Views.cook={
-  samples,
+  samples,mainDept,
   render(id,mode){
     maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,40,60].includes(maxMin))maxMin=0;
     if(id==='new'||mode==='edit')return editor(id);

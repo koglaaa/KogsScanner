@@ -439,3 +439,21 @@ test('saved states and backups without marks keep working; marks travel in a bac
   broken.marks['m:milch'].loc = 'attic';
   assert.throws(() => KN.mergeData(empty(), file(broken)), code('bad_input'));
 });
+
+test('one portion of a recipe goes into the diary without touching stock; unknown stays unknown', () => {
+  const b = box();
+  const oats = addFood(b, { name: 'Oats', n: N({ kcal: 400, protein: 10 }) });
+  const milk = addFood(b, { name: 'Milk', n: N({ kcal: 50 }) });
+  addLot(b, oats, 500);
+  const recipeId = step(b, 'recipe.save', { recipe: { name: 'Porridge', serves: 2, ing: [{ n: 'Oats', q: 100, u: 'g', foodId: oats }, { n: 'Milk', q: 200, u: 'g', foodId: milk }, { n: 'Salt', q: null, u: null }] } }).id;
+  const id = step(b, 'diary.add', { d: TODAY, meal: 'lunch', recipeId, q: 1, u: 'portion' }).id;
+  assert.equal(b.s.diary[id].n.kcal, 250);
+  assert.equal(b.s.diary[id].n.protein, null);
+  assert.equal(b.s.diary[id].name, 'Porridge');
+  assert.deepEqual(b.s.diary[id].moveIds, []);
+  assert.equal(Object.keys(b.s.moves).length, 1);
+  step(b, 'diary.edit', { entryId: id, q: 1.5 });
+  assert.equal(b.s.diary[id].n.kcal, 375);
+  assert.throws(() => run(b.s, 'diary.add', { d: TODAY, meal: 'lunch', recipeId, q: 1, u: 'g' }), code('bad_unit'));
+  assert.equal(KN.mergeData(empty(), file(b.s)).state.diary[id].recipeId, recipeId);
+});

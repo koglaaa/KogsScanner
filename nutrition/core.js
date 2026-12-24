@@ -110,6 +110,9 @@ function sumN(list) {
 }
 const divideSum = (sum, by) => mapN(k => ({ ...sum[k], v: sum[k].v === null ? null : round(sum[k].v / by, 6) }));
 
+// A value counts only when every part of the sum has it; otherwise it stays unknown.
+const complete = partial => mapN(k => (partial[k].total && partial[k].known === partial[k].total ? partial[k].v : null));
+
 /* ---------- barcodes ---------- */
 
 const KINDS = { 8: 'EAN8', 12: 'UPCA', 13: 'EAN13', 14: 'GTIN14' };
@@ -440,6 +443,12 @@ function addStock(tx, food, name, op, extra) {
 function addEntry(tx, op) {
   const d = needDate(op.d), m = meal(op.meal), note = text(op.note);
   const base = { d, meal: m, note, foodId: null, lotId: null, q: null, u: null, moveIds: [] };
+  if (op.recipeId && !op.lotId) {
+    // a portion that is not in stock as cooked food: the diary only, no stock changes
+    const recipe = need(tx, 'recipes', op.recipeId), q = positive(op.q);
+    if (knownUnit(op.u) !== 'portion') fail('bad_unit', 'A recipe is counted in portions.');
+    return tx.create('diary', { ...base, name: recipe.name, recipeId: recipe.id, q, u: 'portion', n: timesN(recipePortion(tx.state, recipe).n, q) });
+  }
   if (!op.foodId && !op.lotId) {
     if (!text(op.name)) fail('bad_input', 'A name is needed.');
     return tx.create('diary', { ...base, name: text(op.name), n: cleanN(op.n) });
@@ -785,7 +794,7 @@ const OPS = {
     const batchId = tx.newId();
     const sum = sumN((op.uses || []).filter(u => u.q !== 0).map(u => useIngredient(tx, u, batchId)));
     const partial = divideSum(sum, portions);
-    const n = mapN(k => (partial[k].total && partial[k].known === partial[k].total ? partial[k].v : null));
+    const n = complete(partial);
     tx.put('lots', {
       id: batchId, kind: 'batch', foodId: null, recipeId: recipe.id, name: recipe.name, unit: 'portion', loc,
       date: lotDate(op.date), bought: null, opened: null, cooked: tx.today,
@@ -916,6 +925,13 @@ function scale(recipe, portions) {
 function recipeN(state, recipe) {
   const sum = sumN(recipe.ing.map(i => nutrients(findFood(state, i.foodId), i.q, i.u)));
   return { perPortion: divideSum(sum, recipe.serves || 1) };
+}
+
+// One portion as the diary counts it: like a cooked batch, without ingredients that have no amount.
+function recipePortion(state, recipe) {
+  const sum = sumN(recipe.ing.filter(i => i.q !== null).map(i => nutrients(findFood(state, i.foodId), i.q, i.u)));
+  const partial = divideSum(sum, recipe.serves || 1);
+  return { n: complete(partial), partial };
 }
 
 function missingOne(state, ing, today) {
@@ -1230,7 +1246,7 @@ const KN = {
   fromOff, genericFoods, searchLocal,
   apply, stock, lotQty, available, pickLots,
   day, days, week,
-  scale, recipeN, missing, suggest, shopText, hints,
+  scale, recipeN, recipePortion, missing, suggest, shopText, hints,
   ymd, addDays, monday,
   exportData, mergeData, recipesFromKalender, recipesToKalender,
   normName: norm, markId, hasReceipt, standards, standardFor

@@ -155,6 +155,26 @@ const server=http.createServer((q,r)=>{
       assert.equal(left(Object.values(s.lots).find(x=>/Hafer/.test(x.name)&&x.kind==='food').id),300);
       await go('#today');await b('Add to snack').click();await top().getByRole('button',{name:/Haferbrei/}).click();await b('Log as eaten').click();await toast('Added to snack');
     });
+    await step('diary: one portion of a recipe or a pantry item, nothing deducted twice',async()=>{
+      const total=(x,re,k='food')=>Object.values(x.moves).filter(m=>x.lots[m.lotId]?.kind===k&&re.test(x.lots[m.lotId].name)).reduce((a,m)=>a+m.q,0);
+      const before=await state(),oats=total(before,/Hafer/);
+      await go('#today');await b('Add to lunch').click();await pick('Recipes');await shot('add-recipes');
+      await top().getByRole('button',{name:/^Haferbrei/}).click();await top().getByText('No cooked portions at home').waitFor();assert.equal(await top().getByLabel('Amount').inputValue(),'1');await shot('add-recipe-portion');
+      await b('Log as eaten').click();await toast('Added to lunch');
+      let s=await state();const e=Object.values(s.diary).find(e=>e.recipeId);assert.equal(e.q,1);assert.equal(e.meal,'lunch');assert.equal(e.n.fibre,null);assert.ok(e.n.kcal>0);
+      assert.equal(Object.keys(s.moves).length,Object.keys(before.moves).length);
+      await b('Add to lunch').click();await pick('Pantry');await shot('add-pantry');
+      await top().getByRole('button',{name:/Haferflocken/}).click();const q=+await top().getByLabel('Amount').inputValue();await top().getByText(/^Leaves .* in the/).waitFor();await shot('add-pantry-portion');
+      await b('Log as eaten').click();await toast('Added to lunch');s=await state();assert.ok(q>0&&total(s,/Hafer/)<oats,'oats taken once');const now=total(s,/Hafer/);
+      await page.getByRole('button',{name:/Haferflocken/}).first().click();await b('Delete entry').click();await toast('stock put back');assert.equal(total(await state(),/Hafer/),oats);assert.ok(now<oats);
+      await b('Add to dinner').click();await top().getByLabel('Search for a food').fill('haferbrei');await top().getByRole('button',{name:/^Haferbrei/}).click();await b('I just cooked it').click();
+      await page.getByText('What did you use?').waitFor();await b('Save this meal').click();await toast('Cooked');assert.match(page.url(),/#today$/);
+      s=await state();const taken=oats-total(s,/Hafer/),d=Object.values(s.diary).filter(e=>!before.diary[e.id]&&e.meal==='dinner');assert.equal(d.length,1);assert.equal(d[0].moveIds.length,1);assert.ok(taken>0);
+      const rest=total(s,/Haferbrei/,'batch');assert.ok(rest>0);
+      await b('Add to snack').click();await pick('Recipes');await top().getByRole('button',{name:/^Haferbrei/}).click();await top().getByLabel('Take it from').waitFor();await shot('add-cooked-portion');
+      await b('Log as eaten').click();await toast('Added to snack');s=await state();assert.equal(total(s,/Haferbrei/,'batch'),rest-1);assert.equal(oats-total(s,/Hafer/),taken);
+      await page.evaluate(x=>localStorage.setItem('kogsnutrition-v1',x),JSON.stringify(before));await page.reload(); // the next steps count on the earlier stock
+    });
     await step('shopping, tick, bought, pantry',async()=>{
       await go('#shopping');const q=page.getByLabel('Add to the list');
       for(const x of ['3 Zitronen','Topfen 250 g','Schwarzbrot']){await q.fill(x);await page.keyboard.press('Enter')}

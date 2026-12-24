@@ -125,7 +125,7 @@ function howMuch(r,n,f,lots,lines,done,linked){
 }
 
 // ---- finish: every line says how much and from where ----
-function finish(r,n){
+function finish(r,n,o={}){
   const today=App.today(),sh=sheet({title:'What did you use?',sub:r.name,tall:true}),{lines,bare}=plan(r,n);
   const box=h('div',{class:'ings'}),inc=h('p',{class:'note'});
   const loose=()=>bare.filter(b=>!lines.some(l=>l.ing===b.ing)).map(b=>b.n);
@@ -143,7 +143,7 @@ function finish(r,n){
   }));incomplete()};
   drawLines();
   const hh=P.num(P.prof().household)||1;
-  const others0=Math.max(0,Math.min(hh-1,n-1)),mealNow=P.mealNow();
+  const others0=Math.max(0,Math.min(hh-1,n-1)),mealNow=o.meal||P.mealNow();
   const made=stepper({value:n,min:1,label:'portions made',onchange:()=>upd()}),me=stepper({value:Math.min(1,n),min:0,label:'eaten by me',onchange:()=>upd()}),ot=stepper({value:others0,min:0,label:'eaten by others',onchange:()=>upd()});
   const meal=choice({label:'Goes into the diary as',options:Object.entries(P.MEAL),value:mealNow});
   const rest=h('p',{class:'result','aria-live':'polite'});
@@ -163,8 +163,10 @@ function finish(r,n){
     const uses=lines.filter(x=>x.q>0).map(({name,foodId,lotId,q,u})=>({name,foodId:foodId||null,lotId,q,u}));
     const op={t:'recipe.cook',recipeId:r.id,portions:made.value,uses,loc:loc.value,date:date.get(),...(me.value&&{eat:{portions:me.value,d:today,meal:meal.value}})};
     const more=ot.value?[b=>({t:'lot.set',lotId:b.id,q:over(),why:'correct'})]:[];
-    if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();go('#cook/'+encodeURIComponent(r.id))}
+    if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();if(o.stay)o.after?.();else go('#cook/'+encodeURIComponent(r.id))}
   },'main'));
 }
-window.Cooking={start,stop,times};
+// cooked without the step view: straight to what was used and eaten
+const justCooked=(r,o)=>{stop();finish(r,r.serves,{...o,stay:true})};
+window.Cooking={start,stop,times,justCooked};
 })();

@@ -16,6 +16,14 @@ function lastUsed(f){
   const has=x=>x&&x.q>0;
   return has(f.serving)?{q:1,u:'portion'}:has(f.piece)?{q:1,u:'pc'}:{q:100,u:f.per};
 }
+// one portion of what is in stock: a serving, else a piece, else 100 g; never more than there is
+function onePortion(f,s){
+  const fits=(q,u)=>{const x=conv(f,q,u,s.lot.unit);return x===null?null:x<=s.q+.001?{q,u}:{q:s.q,u:s.lot.unit}},has=x=>x&&x.q>0;
+  const known=has(f.serving)&&fits(1,'portion')||has(f.piece)&&fits(1,'pc')||s.lot.unit==='pc'&&fits(1,'pc');
+  return known||{q:Math.min(100,s.q),u:s.lot.unit,guess:true};
+}
+// what logging does to the stock, in one sentence
+const stockAfter=(s,x)=>!s?'The pantry stays as it is.':x===null||x>s.q+.001?'':x>=s.q-.001?`Uses up the last of it (${P.LOC[s.lot.loc].toLowerCase()}).`:`Leaves ${P.qty(+(s.q-x).toFixed(2),s.lot.unit)} in the ${P.LOC[s.lot.loc].toLowerCase()}.`;
 const lotLine=s=>[P.LOC[s.lot.loc],P.qty(s.q,s.lot.unit)+' left',s.lot.date.d&&(s.lot.date.kind==='use_by'?'use by ':'best before ')+P.dshort(s.lot.date.d)].filter(Boolean).join(', ');
 const stockText=f=>{
   const a=KN.available(P.st(),{foodId:f.id,name:f.name},App.today());
@@ -111,9 +119,11 @@ function askStandard(s,f,list,ctx){
 const finish=ctx=>{closeAll();ctx.after?.()};
 
 function eatForm(s,f,ctx){
-  const today=App.today(),d=ctx.d||App.day(),last=lastUsed(f);
+  const today=App.today(),d=ctx.d||App.day(),from=ctx.lotId&&KN.stock(P.st(),today).find(x=>x.lot.id===ctx.lotId),last=from?onePortion(f,from):lastUsed(f);
+  const after=h('p',{class:'note','aria-live':'polite'}),tell=()=>{const g=a?.get(),lot=lots.find(x=>x.lot.id===sel.value);after.textContent=lot?g?stockAfter(lot,conv(f,g.q,g.u,lot.lot.unit)):'':stockAfter(null)};
+  let a=null;
   const lots=KN.available(P.st(),{foodId:f.id,name:f.name},today).lots.filter(x=>x.lot.kind==='food');
-  const sel=h('select',{class:'in',onchange:()=>auto=false},lots.map(x=>h('option',{value:x.lot.id},lotLine(x))),h('option',{value:''},'Not from the pantry'));
+  const sel=h('select',{class:'in',onchange:()=>{auto=false;tell()}},lots.map(x=>h('option',{value:x.lot.id},lotLine(x))),h('option',{value:''},'Not from the pantry'));
   let auto=!ctx.lotId;if(ctx.lotId)sel.value=ctx.lotId;
   const units=P.unitsFor(f);
   if(lots.some(x=>x.lot.unit==='pc')&&!units.some(u=>u[0]==='pc'))units.push(['pc','piece']);
@@ -127,11 +137,13 @@ function eatForm(s,f,ctx){
     }
     if(run({t:'diary.add',d,meal:meal.value,foodId:f.id,q:g.q,u:g.u,...(lot&&{lotId:lot.lot.id})},{say:`Added to ${P.MEAL[meal.value].toLowerCase()}`,sheet:s}))finish(ctx);
   },'main');
-  const a=amount({food:f,units,...last,onchange:g=>{
+  a=amount({food:f,units,q:last.q,u:last.u,onchange:g=>{
     if(auto){const fit=g&&lots.find(x=>{const n=conv(f,g.q,g.u,x.lot.unit);return n!==null&&n<=x.q+.001});sel.value=fit?fit.lot.id:''}
+    tell();
   }});
+  tell();
   const meal=choice({label:'Meal'+(d===today?'':', '+P.dweek(d)),options:Object.entries(P.MEAL),value:ctx.meal||P.mealNow()});
-  return{el:h('div',{class:'stack'},a.el,meal.el,lots.length?field('Take it from',sel):h('p',{class:'note'},'None at home, so only the diary changes.')),foot:main};
+  return{el:h('div',{class:'stack'},a.el,last.guess&&h('p',{class:'note'},'No portion size is saved for this food. You can enter one serving under “Correct values”.'),meal.el,lots.length?h('div',null,field('Take it from',sel),after):h('p',{class:'note'},'None at home, so only the diary changes.')),foot:main};
 }
 function stockForm(s,f,ctx){
   const last=Object.values(P.st().lots).filter(l=>l.foodId===f.id).sort((a,b)=>b.at-a.at)[0];
@@ -212,7 +224,7 @@ function fillForm(s,{food:f,code,ctx={},title,intro,preset='',warnings=[]}){
 }
 
 // ---- pick a food by name: saved ones and basic foods at once, the online search only on request ----
-function finder({ctx,start,pick,placeholder='Name of a food'}){
+function finder({ctx,start,pick,own,placeholder='Name of a food'}){
   const q=input({type:'search',placeholder,enterkeyhint:'search','aria-label':'Search for a food',autocapitalize:'off'});
   const out=h('div');
   const foodRow=f=>row({title:f.name,sub:P.foodSub(f),fig:f.n.kcal!==null&&P.track()!=='none'?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,onclick:()=>pick(f)});
@@ -221,7 +233,7 @@ function finder({ctx,start,pick,placeholder='Name of a food'}){
     if(!t){out.replaceChildren(...[start()].flat(9).filter(Boolean));return}
     const digits=/^[\d\s-]{8,}$/.test(t);
     const list=digits?[]:KN.searchLocal(P.st(),t,12);
-    out.replaceChildren(h('div',{class:'rows'},list.map(foodRow),
+    out.replaceChildren(h('div',{class:'rows'},!digits&&own?.(t),list.map(foodRow),
       row({title:digits?'Look up barcode '+t.replace(/\D/g,''):`Search Open Food Facts for “${t}”`,sub:digits?null:'Sends only this word',lead:icon('search'),onclick:()=>submit()}),
       !digits&&row({title:`Enter “${t}” yourself`,sub:'From the label or a rough estimate',lead:icon('plus'),onclick:()=>openForm({food:null,ctx,intro:null,preset:t})})));
   };
@@ -269,5 +281,5 @@ function pickFood(title,pick,{scan,sub}={}){
 }
 const closeTo=s=>{while(App.sheets&&s.open){App.topSheet().close()}};
 
-window.Food={conv,openCode,openFood,openForm,openNew,finder,pickFood,recent,lotLine,stockText,lastUsed};
+window.Food={conv,openCode,openFood,openForm,openNew,finder,pickFood,recent,lotLine,stockText,lastUsed,stockAfter};
 })();
