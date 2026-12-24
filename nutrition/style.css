@@ -12,14 +12,14 @@
   --ground:#fff;--panel:#fff;--fill:#f1f5f3;--press:#e9efec;--ink:#1c2822;--soft:#5a6861;--line:#e8edeb;--edge:#cdd6d2;
   --green:#237f39;--green-ink:#1f7434;--on-green:#fff;--green-wash:#e7f5e9;--bright:#3fa34a;
   --amber:#8a5200;--amber-wash:#fff1da;--red:#c0263d;--shade:#1c282273;
-  --lift:0 1px 2px #1c28220a,0 6px 20px #1c28220d;--tint:13%;--tintink:0%;
+  --lift:2px 4px 12px rgb(0 0 0/.08);--lifton:2px 4px 16px rgb(0 0 0/.16);--tint:13%;--tintink:0%;
   --gap:14px;--pad:16px;--nav:78px;--kb:0px;--r:20px;--rc:14px;
   --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
 }
 @media(prefers-color-scheme:dark){:root{
   --ground:#121715;--panel:#1b2320;--fill:#27312d;--press:#2f3b36;--ink:#ebf1ee;--soft:#a6b4ad;--line:#2b3632;--edge:#4b5a54;
   --green:#6fcf7c;--green-ink:#86dc91;--on-green:#0d1f12;--green-wash:#22402a;--bright:#5cc169;
-  --amber:#f3c16b;--amber-wash:#43341a;--red:#ff97a2;--shade:#000000a6;--lift:none;--tint:22%;--tintink:35%;
+  --amber:#f3c16b;--amber-wash:#43341a;--red:#ff97a2;--shade:#000000a6;--lift:2px 4px 12px rgb(0 0 0/.35);--lifton:2px 4px 16px rgb(0 0 0/.6);--tint:22%;--tintink:35%;
 }}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -66,6 +66,10 @@ main:focus,h1:focus,h2:focus{outline:none}
 
 /* ---- panel and row ---- */
 .panel{background:var(--panel);border-radius:var(--r);border:1px solid var(--line);box-shadow:var(--lift)}
+/* the same card shadow as in the workspace; only a mouse has a hover, a phone keeps the resting one */
+.panel,.card{transition:box-shadow .3s,transform .3s}
+@media(hover:hover){:is(.panel,.card):hover{box-shadow:var(--lifton)}.card:hover{transform:scale(1.01)}}
+@media(prefers-reduced-motion:reduce){.panel,.card{transition:none}.card:hover{transform:none}}
 .phead{display:flex;align-items:center;gap:8px;min-height:52px;padding:4px 4px 4px var(--pad)}
 .phead h2{flex:1}
 .phead .fig:last-child{padding-right:12px}
@@ -370,12 +374,12 @@ body:has(.savebar):not(.sheeton) #toast{bottom:calc(var(--nav) + var(--sab) + 84
 .searchbar>.in{padding-left:46px;border-radius:999px}
 /* the day at a glance */
 .hero{background:var(--green);color:var(--on-green);border-radius:24px;padding:18px var(--pad) var(--pad);display:grid;gap:14px}
-.hero .top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;min-height:52px}
+.hero .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;min-height:52px}
 .hero .kc b{font-size:2.5rem;font-weight:700;line-height:1;letter-spacing:-.03em}
 .hero .kc span{display:block;font-size:.8125rem;margin-bottom:4px}
-.hero .txt{color:inherit;background:color-mix(in srgb,var(--on-green) 14%,transparent);padding:4px 16px}
-.hero dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.hero dl>div{background:color-mix(in srgb,var(--on-green) 12%,transparent);border-radius:var(--rc);padding:9px 12px}
+.hero .txt{color:inherit;background:rgb(0 0 0/.16);padding:4px 16px}
+.hero dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,5.25rem),1fr));gap:8px}
+.hero dl>div{background:rgb(0 0 0/.14);border-radius:var(--rc);padding:9px 12px}
 .hero dt{font-size:.75rem}.hero dd{font-size:1.125rem;font-weight:600;line-height:1.25}
 .hero dd small{font-size:.75rem;font-weight:400}
 .hero .foot{font-size:.8125rem;min-height:1.45em}

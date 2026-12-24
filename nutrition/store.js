@@ -43,6 +43,8 @@ function put(prev,next,undoable,remote){
 
 const Store={
   get state(){return state},
+  // what is saved right now: another tab may have written before this one heard of it
+  fresh(){return state=load()},
   get problem(){return problem},
   clearProblem(){problem=null},
   init(){state=load();return state},

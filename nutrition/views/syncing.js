@@ -12,7 +12,7 @@ function cleanUrl(t){try{const u=new URL(String(t).trim());return u.origin==='ht
 function connect(){
   cfg=load();client=null;status=null;if(!cfg)return;
   const mine=cfg,alive=()=>{if(cfg!==mine)throw Object.assign(new Error('off'),{code:'off'})};
-  client=Sync.create({url:mine.url,key:mine.key,app:'nutrition',fetch:(...a)=>fetch(...a),read:()=>Store.state,write:s=>{alive();Store.merge(s)},
+  client=Sync.create({url:mine.url,key:mine.key,app:'nutrition',fetch:(...a)=>fetch(...a),read:()=>Store.fresh(),write:s=>{alive();Store.merge(s)},
     pack:s=>KN.exportData(s,Date.now()),merge:(s,f)=>KN.mergeData(s,f).state,load:()=>mine.rev,save:rev=>{alive();mine.rev=rev;save()},
     onStatus:s=>{if(cfg!==mine)return;if(s.state==='ok'){mine.at=s.at;save()}status=s;show()}});
 }

@@ -4,7 +4,9 @@ const LIST=[['Fruit & vegetables','fruit'],['Bread & bakery','bread'],['Dairy & 
   ['Pasta, rice & grains','pasta'],['Cans & jars','cans'],['Spices, oil & sauces','spices'],['Breakfast & baking','baking'],['Sweets & snacks','sweets'],['Drinks','drinks'],['Household & care','house']];
 const NAMES=LIST.map(x=>x[0]),KEY=Object.fromEntries(LIST);
 // names used before 24.12.2026; the empty ones were too broad, so the product name decides
-const OLD={'Fruit & veg':'Fruit & vegetables','Bread':'Bread & bakery','Chilled':'Dairy & eggs','Meat & fish':'','Dry goods':'','Sauces & spices':'Spices, oil & sauces','Household':'Household & care'};
+const OLD={'Fruit & veg':'Fruit & vegetables','Bread':'Bread & bakery','Chilled':'Dairy & eggs','Meat & fish':'','Dry goods':'','Sauces & spices':'Spices, oil & sauces','Household':'Household & care',
+  // aisles of KogsKalender's recipes
+  'produce':'Fruit & vegetables','bakery':'Bread & bakery','dairy':'Dairy & eggs','meat & fish':'','dry goods':'','frozen':'Frozen','drinks':'Drinks','household':'Household & care','other':''};
 
 // The first rule that fits wins, so the narrow ones stand first. Text: lower case, ä ö ü ß written as a o u ss.
 const RULES=[
@@ -27,10 +29,10 @@ const clean=s=>String(s??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u0
 function guess(name){const t=clean(name);if(!t)return '';for(const [d,re] of RULES)if(re.test(t))return d;return ''}
 // What a list shows: the department someone chose, else the guess. A name of one's own stays as it is.
 function of(aisle,...names){
-  if(aisle&&!(aisle in OLD))return aisle;
+  if(aisle&&!Object.hasOwn(OLD,aisle))return aisle;
   if(aisle&&OLD[aisle])return OLD[aisle];
   for(const n of names){const d=guess(n);if(d)return d}
-  return aisle==='Meat & fish'?'Meat & sausage':aisle==='Dry goods'?'Pasta, rice & grains':'';
+  return /^meat & fish$/i.test(aisle)?'Meat & sausage':/^dry goods$/i.test(aisle)?'Pasta, rice & grains':'';
 }
 const place=d=>d==='Frozen'?'freezer':['Dairy & eggs','Meat & sausage','Fish'].includes(d)?'fridge':'pantry';
 const Depts={NAMES,key:d=>KEY[d]||'other',guess,of,place,

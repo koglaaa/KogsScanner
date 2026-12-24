@@ -21,6 +21,7 @@ test('product names find their department, in German and English',()=>{
 test('a chosen department wins, old names are translated, unknown stays open',()=>{
   assert.equal(D.of('Drinks','Milch'),'Drinks');assert.equal(D.of('My corner','Milch'),'My corner');
   assert.equal(D.of('Chilled','x'),'Dairy & eggs');assert.equal(D.of('Meat & fish','Lachs'),'Fish');assert.equal(D.of('Meat & fish','x'),'Meat & sausage');
+  assert.equal(D.of('produce','x'),'Fruit & vegetables');assert.equal(D.of('meat & fish','Lachs'),'Fish');assert.equal(D.of('dry goods','x'),'Pasta, rice & grains');assert.equal(D.of('other','Milch'),'Dairy & eggs');
   assert.equal(D.of('','Geschenk'),'');assert.equal(D.place(D.of('','Lachs')),'fridge');
 });
 test('samples: ten recipes, every linked food exists, values are complete enough to add up',()=>{

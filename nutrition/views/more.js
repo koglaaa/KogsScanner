@@ -71,7 +71,7 @@ function recipes(){
       s.body(h('div',{class:'rows'},list.map(r=>row({title:r.name,sub:r.id&&have[r.id]?'Replaces the one here':'New'}))));
       s.foot(h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Add',()=>{if(run(list.map(recipe=>({t:'recipe.save',recipe})),{say:`${count(list.length,'recipe')} added`,sheet:s})){s.close();go('#cook')}},'main')));
     },'main')))),
-    panel({title:'To KogsKalender'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields KogsKalender uses. KogsKalender cannot open recipe files yet.`),h('div',{class:'btns'},btn('Save the recipes',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
+    panel({title:'To KogsKalender'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields KogsKalender uses. KogsKalender does not open this file. With sync on, its KogsNutrition page offers your recipes instead.`),h('div',{class:'btns'},btn('Save the recipes',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
 function reader(){
   const now=ReceiptUI.readerLink(),err=h('p',{class:'bad',role:'alert'}),i=input({type:'url',inputmode:'url',value:now||'',placeholder:'https://claude.ai/…',autocapitalize:'off',spellcheck:'false'});
