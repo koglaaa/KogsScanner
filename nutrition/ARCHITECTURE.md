@@ -131,3 +131,6 @@ The groundwork for getting better with every purchase. One record per printed na
 - Backup: top-level key `pictures` in the file; older versions ignore it.
 - A deleted recipe keeps its picture until the next start (`tidy`), so that Undo brings both back.
 - The picture area has the same height with and without a picture, so nothing moves.
+
+## Logo
+`logo.webp`, `logo-dark.webp` and the icons are made smaller from the supplied Morrow Table files (logo library v3.0). Never redraw them; a new version replaces the files.

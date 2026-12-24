@@ -115,7 +115,7 @@ function parseHash(){
 function nav(){
   const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
-  $('nav').replaceChildren(h('span',{class:'brand'},h('b',{'aria-hidden':'true'},'M'),'Morrow Table'),...items);
+  $('nav').replaceChildren(h('span',{class:'brand'},h('img',{src:'logo.webp',class:'onlylight',alt:'Morrow Table',width:821,height:108}),h('img',{src:'logo-dark.webp',class:'onlydark',alt:'Morrow Table',width:821,height:108})),...items);
 }
 function draw(keep){
   const [name,...args]=parseHash();
