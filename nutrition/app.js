@@ -115,7 +115,7 @@ function parseHash(){
 function nav(){
   const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
-  $('nav').replaceChildren(h('span',{class:'brand'},h('small',null,'Morrow'),'Table'),...items);
+  $('nav').replaceChildren(h('span',{class:'brand'},h('b',{'aria-hidden':'true'},'M'),'Morrow Table'),...items);
 }
 function draw(keep){
   const [name,...args]=parseHash();
