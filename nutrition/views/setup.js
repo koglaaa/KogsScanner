@@ -36,11 +36,11 @@ Views.setup={
       const again=P.prof().setup;
       return{title:again?'Questions':'Welcome',body:h('div',{class:'setup'},h('h2',{class:'q',tabindex:'-1'},'Scan it, store it, cook it, log it.'),
         h('p',{class:'lead'},`${Q.length} short questions fit the app to your kitchen. Every one can be skipped and changed later. All answers stay on this device.`),
-        h('div',{class:'btns'},btn('Start',()=>step(0),'main'),btn(again?'Close':'Without questions',()=>{if(!again)run({t:'profile.save',profile:{setup:'skip'}},{undo:false});go(again?'#more':'#today')})),
+        h('div',{class:'btns'},btn('Answer the questions',()=>step(0),'main'),btn(again?'Close':'Skip all questions',()=>{if(!again)run({t:'profile.save',profile:{setup:'skip'}},{undo:false});go(again?'#more':'#today')})),
         !again&&h('p',{class:'note'},'Did you use the app before on another device? Bring your data over under ',h('a',{href:'#more/backup'},'Backup'),'.'))};
     }
     if(i>=Q.length)return{title:'Your answers',body:h('div',{class:'setup'},h('section',{class:'panel'},h('div',{class:'rows'},Q.map((q,j)=>P.row({title:q.q,sub:says(q),onclick:()=>{draft.one=true;step(j)}})))),
-      h('div',{class:'btns'},btn(P.prof().setup?'Close':'Back',()=>{if(P.prof().setup){draft=null;try{localStorage.removeItem(KEY)}catch{}go('#more')}else step(i-1)}),btn('Save',done,'main')))};
+      h('div',{class:'btns'},btn(P.prof().setup?'Close':'Back',()=>{if(P.prof().setup){draft=null;try{localStorage.removeItem(KEY)}catch{}go('#more')}else step(i-1)}),btn('Save answers',done,'main')))};
     const q=Q[i],v=cur(q),sel=new Set(Array.isArray(v)?v:[]);
     const own=q.words?[...sel].filter(x=>!q.o.some(o=>o[0]===x)):[];
     const words=q.words&&input({value:own.join(', '),placeholder:'Sellerie, Koriander','aria-label':'Something else'});

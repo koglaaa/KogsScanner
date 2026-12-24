@@ -21,11 +21,11 @@ function dayTable(d,day){
 }
 function sumPanel(d,day){
   if(P.track()==='none')return null;
-  const wide=h('div',{class:'onlywide'},panel({title:'Values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
+  const wide=h('div',{class:'onlywide'},panel({title:'Nutrition values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
   const tg=P.prof().targets||{},own=P.MACROS.filter(k=>tg[k]!=null).map(k=>`${P.nval(k,tg[k])} ${k==='kcal'?'kcal':'g '+P.SHORT[k].toLowerCase()}`);
   const phone=h('section',{class:'hero onlyphone','aria-label':'Values of the day'},
     h('div',{class:'top'},h('p',{class:'kc'},h('span',null,P.partial(day.sum.kcal)?'Eaten, at least':'Eaten'),h('b',null,day.logged&&day.sum.kcal.v===null?'–':P.nval('kcal',day.sum.kcal.v||0)),' kcal'),
-      day.logged?txt('Details',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}):h('a',{class:'txt',href:'#scan'},'Scan')),
+      day.logged?txt('All values',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}):h('a',{class:'txt',href:'#scan'},'Scan food')),
     h('dl',null,P.MACROS.slice(1).map(k=>{const s=day.sum[k];return h('div',null,h('dt',null,P.SHORT[k]),h('dd',null,P.partial(s)&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],day.logged&&s.v===null?'–':P.nval(k,s.v||0),h('small',null,' g')))})),
     h('p',{class:'foot'},!day.logged?'Nothing logged':P.gaps(day.sum)||(own.length?'Your own values: '+own.join(', '):`${day.sum.kcal.total} ${P.plural(day.sum.kcal.total,'entry','entries')}`)));
   return [phone,wide];
@@ -36,7 +36,7 @@ const USE={blocked:'pantry',soon:'pantry',pantry:'pantry',portions:'cook',rhythm
 function hints(){
   const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   if(!list.length)return null;
-  return panel({title:'Worth a look'},list.map(x=>{
+  return panel({title:'Needs attention'},list.map(x=>{
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');
     return row({title:x.text,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)?2:7)},{say:'Hidden for a few days'}))})}));
 }
@@ -61,8 +61,8 @@ function addSheet(d,m){
   const f=Food.finder({ctx,pick:x=>Food.openFood(x,ctx),start:()=>{
     const fav=Object.values(P.st().foods).filter(x=>x.fav).sort((a,b)=>a.name.localeCompare(b.name)),rec=Food.recent(12).filter(x=>!x.fav);
     return h('div',{class:'stack'},
-      h('div',{class:'btns three'},h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={d,meal:m,label:'Adding to '+name,back:'#today'};go('#scan')}},'Scan'),
-        btn('Quick entry',()=>quickSheet(d,m)),btn('Copy a meal',()=>copySheet(d,m))),
+      h('div',{class:'btns three'},h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={d,meal:m,label:'Adding to '+name,back:'#today'};go('#scan')}},'Scan barcode'),
+        btn('Type in calories',()=>quickSheet(d,m)),btn('Copy a past meal',()=>copySheet(d,m))),
       group('Cooked portions',batches.map(x=>row({title:x.lot.name,sub:P.qty(x.q,'portion')+' left, '+P.LOC[x.lot.loc].toLowerCase(),onclick:()=>batchSheet(x,ctx)}))),
       group('Favourites',fav.map(foodRow)),group('Recent',rec.map(foodRow)),
       !fav.length&&!rec.length&&!batches.length&&h('p',{class:'soft'},'Type a name above. 106 basic foods such as Apfel or Reis are built in, and what you use shows up here next time.'))}});
@@ -79,11 +79,11 @@ function batchSheet(x,{d=App.today(),meal=P.mealNow(),after}={}){
     return `${P.qty(q,U)}: ${b.length?b.join(', '):l.partial?'values not complete':'no values known'}`}});
   const mc=choice({label:'Meal'+(d===App.today()?'':', '+P.dweek(d)),options:Object.entries(P.MEAL),value:meal});
   s.body(h('div',{class:'stack'},a.el,mc.el));
-  s.foot(btn('Eat',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');
+  s.foot(btn('Log as eaten',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');
     if(run({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U},{say:`Added to ${P.MEAL[mc.value].toLowerCase()}`,sheet:s})){closeAll();after?.()}},'main'));
 }
 function quickSheet(d,m){
-  const s=sheet({title:'Quick entry',sub:'For '+P.MEAL[m].toLowerCase()});
+  const s=sheet({title:'Type in calories',sub:'For '+P.MEAL[m].toLowerCase()});
   const name=input({placeholder:'What was it?',autocapitalize:'sentences'}),n={};
   for(const k of P.MACROS)n[k]=numIn(null,P.NUT[k][1]);
   const save=()=>{
@@ -93,7 +93,7 @@ function quickSheet(d,m){
   };
   s.body(h('form',{class:'stack',onsubmit:e=>{e.preventDefault();save()}},field('Name',name),
     h('div',{class:'two'},P.MACROS.map(k=>field(P.NUT[k][0],n[k],'optional'))),h('p',{class:'note'},'Empty means unknown, not 0.'),h('button',{type:'submit',hidden:true})));
-  s.foot(btn('Add',save,'main'));name.focus();
+  s.foot(btn('Add to '+P.MEAL[m].toLowerCase(),save,'main'));name.focus();
 }
 function copySheet(d,m){
   const s=sheet({title:'Copy to '+P.MEAL[m].toLowerCase(),tall:true}),out=h('div');
@@ -121,8 +121,8 @@ function entrySheet(id){
   const mc=choice({label:'Meal',options:Object.entries(P.MEAL),value:e.meal}),d=input({type:'date',value:e.d}),note=input({value:e.note||''});
   s.body(h('div',{class:'stack'},a?.el,mc.el,h('div',{class:'two'},field('Day',d),field('Note',note,'optional')),
     P.track()!=='none'&&label([{head:'this entry',sum:P.asSum(e.n)}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'})));
-  s.foot(h('div',{class:'btns'},btn('Delete',()=>{if(run({t:'diary.del',entryId:id},{say:'Deleted'+(e.moveIds.length?', stock put back':''),sheet:s}))s.close()},'red'),
-    btn('Save',()=>{
+  s.foot(h('div',{class:'btns'},btn('Delete entry',()=>{if(run({t:'diary.del',entryId:id},{say:'Deleted'+(e.moveIds.length?', stock put back':''),sheet:s}))s.close()},'red'),
+    btn('Save changes',()=>{
       const g=a?.get();if(a&&!g)return s.error('Enter an amount above 0.');
       if(!d.value)return s.error('Choose a day.');
       const op={t:'diary.edit',entryId:id,d:d.value,meal:mc.value,note:note.value,...(g&&(g.q!==e.q||g.u!==e.u)?g:{})};

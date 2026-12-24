@@ -39,7 +39,7 @@ function show(){for(const e of document.querySelectorAll('.syncline,[data-k="m-s
 function page(){
   if(cfg)return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),
       h('p',null,'Changes go out by themselves after a moment, and every minute the app looks for changes from your other devices.'),
-      h('div',{class:'btns'},btn('Sync now',run,'main'),btn('Switch off on this device',()=>{disconnect();toast('Sync is off. The data stays here.');App.redraw()})))),
+      h('div',{class:'btns'},btn('Sync now',run,'main'),btn('Turn off sync here',()=>{disconnect();toast('Sync is off. The data stays here.');App.redraw()})))),
     panel(null,h('div',{class:'pbody prose'},h('p',null,'If the same entry is changed on two devices, the later change counts.'),h('p',null,'An iPhone stops websites in the background. A change made without internet goes out when you open the app again.')))];
   const err=h('p',{class:'bad',role:'alert'}),p={autocapitalize:'off',autocorrect:'off',spellcheck:'false'},url=input({type:'url',inputmode:'url',placeholder:'https://script.google.com/…/exec',...p}),key=input(p);
   return panel(null,h('form',{class:'pbody stack',novalidate:true,onsubmit:e=>{e.preventDefault();
@@ -49,8 +49,8 @@ function page(){
       cfg={url:u,key:k,rev:0,at:null};if(!save()){cfg=null;err.textContent='This browser does not allow saving.';return}
       document.activeElement?.blur();connect();App.redraw();run()}},
     h('p',null,'Keeps your devices the same through a private Google Sheet of your own. What is on this device and in the sheet is joined; nothing is overwritten.'),
-    field('Address of the web app',url),field('Key',key),err,h('p',{class:'note'},'Kept on this device only. Enter both on every device.'),
-    h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Switch on'))));
+    field('Web app address',url),field('Key',key,'both are in the tab “Key” of your sheet'),err,h('p',{class:'note'},'Kept on this device only. Enter both on every device.'),
+    h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Turn on sync'))));
 }
 window.Syncing={start,disconnect,line,page,on:()=>!!cfg};
 })();

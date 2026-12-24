@@ -63,7 +63,7 @@ const server=http.createServer((q,r)=>{
   try{
     await step('setup: keys, skip, back, draft survives a reload',async()=>{
       await page.goto(URL0);await page.getByText('Scan it, store it').waitFor();await shot('setup-start');
-      await b('Start').click();await page.getByText('What should the app help with?').waitFor();
+      await b('Answer the questions').click();await page.getByText('What should the app help with?').waitFor();
       for(const k of ['1','2','3','4'])await page.keyboard.press(k);await shot('setup-many');await b('Next').click();
       await page.keyboard.press('2'); // 3 times
       await page.getByText('How many portions').waitFor();await b('Back').click();
@@ -73,31 +73,34 @@ const server=http.createServer((q,r)=>{
       await page.keyboard.press('3');await page.keyboard.press('4');await page.keyboard.press('2');await page.keyboard.press('2');
       await page.getByText('Where do you shop?').waitFor();await page.keyboard.press('2');await page.keyboard.press('3');await b('Next').click();
       await page.keyboard.press('2');await page.getByText('Which values').waitFor();await page.keyboard.press('2');
-      await page.getByText('anything you avoid').waitFor();await b('Skip').click();await shot('setup-review');await b('Save').click();
+      await page.getByText('anything you avoid').waitFor();await b('Skip').click();await shot('setup-review');await b('Save answers').click();
       const p=(await state()).profile;assert.equal(p.cookPerWeek,3);assert.equal(p.batch,4);assert.deepEqual(p.stores,['Billa','Hofer']);assert.deepEqual(p.avoid,[]);assert.equal(p.track,'macros');
       await page.getByText('Nothing logged').first().waitFor();
       await go('#pantry');await page.getByRole('link',{name:'Add a receipt'}).waitFor();await shot('pantry-empty');
     });
     await step('typed barcode, confirm, pantry, eat, undo',async()=>{
+      // the fake camera would otherwise read its own barcode in the middle of this step
+      await page.evaluate(()=>{navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException('off','NotFoundError'))});
       await typeCode(CODE);await page.getByText('First time here').waitFor();
       assert.match(await top().innerText(),/Fibre\s+No value/);await shot('product-new');
-      await b('Matches the pack').click();await pick('To pantry');
+      await b('Values are right').click();await pick('To pantry');
       await top().getByText('500 g').first().waitFor();await shot('product-pantry');
       await b('Put in the pantry').click();await toast('Added to pantry');
       await page.locator('.finder').getByRole('button',{name:/Haferflocken/}).click(); // the known product: one tap, amount ready
       await top().getByText('1 serving (50 g): 186 kcal, 6.8 g protein').waitFor();
       const amount=top().getByLabel('Amount');
       await noShift(()=>amount.fill('1,5'),'.sheet .amount');await top().getByText('279 kcal').waitFor();
-      await amount.fill('1');await shot('product-eat');await b('Eat').click();await toast('Added to');
+      await amount.fill('1');await shot('product-eat');await b('Log as eaten').click();await toast('Added to');
       let s=await state();const sum=()=>Object.values(s.moves).reduce((a,m)=>a+m.q,0);
       assert.equal(sum(),450);assert.equal(Object.keys(s.diary).length,1);
       await b('Undo').click();await toast('Undone');s=await state();assert.equal(sum(),500);assert.equal(Object.keys(s.diary).length,0);
-      await page.locator('.finder').getByRole('button',{name:/Haferflocken/}).click();await b('Eat').click();await toast('Added to');
+      await page.locator('.finder').getByRole('button',{name:/Haferflocken/}).click();await b('Log as eaten').click();await toast('Added to');
       s=await state();assert.equal(sum(),450);
+      await page.evaluate(()=>{delete navigator.mediaDevices.getUserMedia});
     });
     await step('live camera reads a barcode by itself on #scan',async()=>{
       await go('#today');await go('#scan');await page.getByText('First time here').waitFor({timeout:20000});
-      assert.match(await top().innerText(),/Vollmilch/);await b('Matches the pack').click();
+      assert.match(await top().innerText(),/Vollmilch/);await b('Values are right').click();
       await pick('To pantry');await pick('Fridge');await pick('Use by');
       await top().getByLabel('Date',{exact:true}).fill(await page.evaluate(()=>KN.addDays(KN.ymd(new Date()),2)));
       await b('Put in the pantry').click();await toast('Added to pantry');await shot('scan');
@@ -107,7 +110,7 @@ const server=http.createServer((q,r)=>{
       await typeCode(UNKNOWN);await page.getByText('not in Open Food Facts').waitFor();
       await top().getByLabel('Name').fill('Kürbiskernöl vom Hof');await top().getByLabel(/Pack size/).fill('0,5 l');
       await pick('100 ml');await top().getByLabel('Energy').fill('828');await top().getByLabel(/^Fat/).fill('92,0');
-      await shot('label-form');await b('Save').click();await top().getByRole('radio',{name:'Eat'}).waitFor();
+      await shot('label-form');await b('Save food').click();await top().getByRole('radio',{name:'Eat'}).waitFor();
       const f=Object.values((await state()).foods).find(f=>f.code===UNKNOWN);
       assert.equal(f.n.fat,92);assert.equal(f.n.protein,null);assert.deepEqual(f.pack,{q:500,u:'ml'});assert.equal(f.per,'ml');
       await page.keyboard.press('Escape');assert.equal(await page.locator('.back').count(),0);
@@ -120,37 +123,37 @@ const server=http.createServer((q,r)=>{
     });
     await step('search online only on submit',async()=>{
       const n=asked.length;await go('#scan');await page.getByLabel('Search for a food').fill('passierte');await page.waitForTimeout(300);assert.equal(asked.length,n);
-      await page.keyboard.press('Enter');await page.getByRole('button',{name:/Passierte Tomaten/}).click();await b('Matches the pack').click();await page.keyboard.press('Escape');
+      await page.keyboard.press('Enter');await page.getByRole('button',{name:/Passierte Tomaten/}).click();await b('Values are right').click();await page.keyboard.press('Escape');
     });
     await step('Today: basic food, quick entry, partial sums, copy, edit',async()=>{
       await go('#today');await b('Add to breakfast').click();await top().getByLabel('Search for a food').fill('apfel');
       await top().getByRole('button',{name:/^Apple/}).click();await top().getByLabel('Amount').fill('150');await top().getByText('150 g: 78 kcal').waitFor();
-      await pick('Breakfast');await b('Eat').click();
-      await b('Add to lunch').click();await shot('add-to-meal');await b('Quick entry').click();await top().getByLabel('Name').fill('Leberkäsesemmel');await top().getByLabel(/Energy/).fill('520');await b('Add').click();
+      await pick('Breakfast');await b('Log as eaten').click();
+      await b('Add to lunch').click();await shot('add-to-meal');await b('Type in calories').click();await top().getByLabel('Name').fill('Leberkäsesemmel');await top().getByLabel(/Energy/).fill('520');await top().getByRole('button',{name:'Add to lunch',exact:true}).click();
       await page.getByText('without a value for').first().waitFor();await page.locator('.hero dd',{hasText:'≥'}).first().waitFor();await shot('today');
-      await page.getByRole('button',{name:/^Apple/}).click();await top().getByLabel('How much').or(top().getByLabel('Amount')).first().fill('300');await b('Save').click();
+      await page.getByRole('button',{name:/^Apple/}).click();await top().getByLabel('How much').or(top().getByLabel('Amount')).first().fill('300');await b('Save changes').click();
       const e=Object.values((await state()).diary).find(e=>e.name==='Apple');assert.equal(e.q,300);assert.equal(e.n.kcal,156);
-      await b('Day after').click();await b('Add to breakfast').click();await b('Copy a meal').click();await top().getByRole('button',{name:/Apple/}).click();await toast('Copied');
+      await b('Day after').click();await b('Add to breakfast').click();await b('Copy a past meal').click();await top().getByRole('button',{name:/Apple/}).click();await toast('Copied');
       await b('Undo').click();await b('Day before').click();
     });
     await step('recipe, cook, portions stored and eaten',async()=>{
-      await go('#cook/new');await page.getByLabel('Name').fill('Haferbrei mit Milch');await page.getByLabel('Time in total').fill('15');
-      await b('Find a food').click();await top().getByRole('button',{name:/Haferflocken/}).click();await page.getByLabel(/^Amount of Clever/).fill('200');
-      await b('Find a food').click();await top().getByLabel('Search for a food').fill('vollmilch');await top().getByRole('button',{name:/Vollmilch/}).click();await page.getByLabel(/^Amount of Ja/).fill('1200');
-      await b('Add by name').click();await page.getByLabel('Ingredient 3',{exact:true}).fill('Salz');
+      await go('#cook/new');await page.getByLabel('Name').fill('Haferbrei mit Milch');await page.getByLabel('Total time').fill('15');
+      await b('Search foods').click();await top().getByRole('button',{name:/Haferflocken/}).click();await page.getByLabel(/^Amount of Clever/).fill('200');
+      await b('Search foods').click();await top().getByLabel('Search for a food').fill('vollmilch');await top().getByRole('button',{name:/Vollmilch/}).click();await page.getByLabel(/^Amount of Ja/).fill('1200');
+      await b('Type a name').click();await page.getByLabel('Ingredient 3',{exact:true}).fill('Salz');
       await page.getByLabel(/^Steps/).fill('Milch aufkochen.\nFlocken einrühren und 5 min köcheln lassen.\nVom Herd nehmen, 1 min ziehen lassen.');await shot('recipe-edit');
-      await b('Save').click();await page.getByText('200 ml missing').waitFor();await shot('recipe');
-      await b('Put missing on the list').click();await toast('on the shopping list');
+      await b('Save recipe').click();await page.getByText('200 ml missing').waitFor();await shot('recipe');
+      await page.getByRole('button',{name:/missing items? on the shopping list/}).click();await toast('on the shopping list');
       await b('Less: portions').click();await page.getByText('Ingredients for 3').waitFor();
       await page.getByRole('link',{name:'Start cooking'}).click();await page.getByText('Get ready').waitFor();
-      await b('Next').click();await b('Next').click();await page.getByRole('button',{name:'Start 5 min'}).click();await page.getByText('4:5').waitFor();await shot('cook-step');
-      await b('Next').click();await b('Finish').click();await page.getByText('What was really used?').waitFor();
+      await b('Next step').click();await b('Next step').click();await page.getByRole('button',{name:'Start 5 min'}).click();await page.getByText('4:5').waitFor();await shot('cook-step');
+      await b('Next step').click();await b('Finish cooking').click();await page.getByText('What did you use?').waitFor();
       await page.getByText('Not counted, because').waitFor();await shot('cook-finish');
-      await top().getByText('left to store').waitFor();await b('Save').click();await toast('Cooked');
+      await top().getByText('left to store').waitFor();await b('Save this meal').click();await toast('Cooked');
       const s=await state(),l=Object.values(s.lots).find(l=>l.kind==='batch');assert.ok(Math.abs(l.n.kcal-384)<.01,'kcal per portion '+l.n.kcal);assert.equal(l.n.fibre,null);
       const left=id=>Object.values(s.moves).filter(m=>m.lotId===id).reduce((a,m)=>a+m.q,0);assert.equal(left(l.id),1); // 3 made, 1 me, 1 other
       assert.equal(left(Object.values(s.lots).find(x=>/Hafer/.test(x.name)&&x.kind==='food').id),300);
-      await go('#today');await b('Add to snack').click();await top().getByRole('button',{name:/Haferbrei/}).click();await b('Eat').click();await toast('Added to snack');
+      await go('#today');await b('Add to snack').click();await top().getByRole('button',{name:/Haferbrei/}).click();await b('Log as eaten').click();await toast('Added to snack');
     });
     await step('shopping, tick, bought, pantry',async()=>{
       await go('#shopping');const q=page.getByLabel('Add to the list');
@@ -159,7 +162,7 @@ const server=http.createServer((q,r)=>{
       await noShift(()=>page.getByLabel('Topfen',{exact:true}).check(),'.row:has([aria-label="Change Schwarzbrot"])');await shot('shopping');
       assert.deepEqual((await page.locator('.phead h2').allTextContents()).slice(0,3),['Fruit & vegetables','Bread & bakery','Dairy & eggs']);
       assert.equal(Object.keys((await state()).buys).length,0);
-      await b('Record what I bought').click();await top().getByLabel('Price').fill('1,49');await pick('Hofer');await pick('Fridge');await shot('bought');await b('Save').click();await toast('added to pantry');
+      await b('Mark ticked as bought').click();await top().getByLabel('Price').fill('1,49');await pick('Hofer');await pick('Fridge');await shot('bought');await b('Save purchase').click();await toast('added to pantry');
       const s=await state(),buy=Object.values(s.buys)[0];assert.equal(buy.cents,149);assert.equal(buy.store,'Hofer');assert.ok(Object.values(s.lots).some(l=>l.name==='Topfen'&&l.loc==='fridge'));
     });
     await step('pantry: split to the freezer, throw away, dates',async()=>{
@@ -170,13 +173,13 @@ const server=http.createServer((q,r)=>{
       assert.equal(await page.getByRole('button',{name:/Haferflocken/}).count(),2);
     });
     await step('scan into a recipe and into a meal; read a photo',async()=>{
-      await go('#cook/new');await page.getByLabel('Name').fill('Kakao');await b('Scan').click();
-      await b('Add to recipe').waitFor({timeout:20000});await top().getByLabel('Amount').fill('250');await b('Add to recipe').click();
+      await go('#cook/new');await page.getByLabel('Name').fill('Kakao');await b('Scan barcode').click();
+      await b('Add to the recipe').waitFor({timeout:20000});await top().getByLabel('Amount').fill('250');await b('Add to the recipe').click();
       await page.waitForURL(/#cook\/new$/);assert.equal(await page.getByLabel(/^Amount of Ja/).inputValue(),'250');assert.equal(await page.getByLabel('Name').inputValue(),'Kakao');
       await b('Leave without saving').click();
-      await go('#today');await b('Add to dinner').click();await b('Scan').click();await page.getByText('Adding to dinner').waitFor();
+      await go('#today');await b('Add to dinner').click();await b('Scan barcode').click();await page.getByText('Adding to dinner').waitFor();
       await top().getByRole('radio',{name:'Dinner',checked:true}).waitFor({timeout:20000});
-      await b('Eat').click();await toast('Added to dinner');await page.waitForURL(/#today$/);await b('Undo').click();
+      await b('Log as eaten').click();await toast('Added to dinner');await page.waitForURL(/#today$/);await b('Undo').click();
       await go('#scan');await page.locator('.back').waitFor({timeout:20000});await page.keyboard.press('Escape');await b('Stop').click();
       const png=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1200;c.height=600;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1200,600);x.fillStyle='#000';
         // EAN-8 40123455
@@ -195,13 +198,13 @@ const server=http.createServer((q,r)=>{
     let first;
     await step('PDF receipt: review, correct, pantry and spending, one undo',async()=>{
       first=await pdf(slip(await day(-1),['KICHERERB. 400G 2 x 0,89','1,78 A'],['SAUERRAHM 250G','1,19 A'],['TK ERBSEN 450G','1,99 A'],['TRAGETASCHE','0,25 B'],['BANANEN','1,60 A']));
-      await go('#pantry');await page.getByRole('link',{name:'Add a receipt'}).click();await page.getByText('PDF from the shop').waitFor();await shot('receipt-ways');
+      await go('#pantry');await page.getByRole('link',{name:'Add a receipt'}).click();await page.getByText('Receipt as a PDF').waitFor();await shot('receipt-ways');
       const n0=await state();await give(['billa.pdf',first]);await page.getByText('Adds up to the total').waitFor({timeout:20000});await shot('receipt-review');
       await b('Add 4 items to the pantry').waitFor();assert.ok(!await page.getByLabel('TRAGETASCHE into the pantry').isChecked());
       await noShift(()=>page.getByLabel('BANANEN into the pantry').uncheck(),'.row:has([aria-label="Change BANANEN"])');await b('Add 3 items to the pantry').waitFor();await page.getByLabel('BANANEN into the pantry').check();
-      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await shot('receipt-item');await top().getByLabel('Price in euros').fill('1,69');await b('Save').click();
+      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await shot('receipt-item');await top().getByLabel('Price in euros').fill('1,69');await b('Save changes').click();
       await page.getByText(/0\.50 too much, please check/).waitFor();
-      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await top().getByLabel('Price in euros').fill('1,19');await b('Save').click();await page.getByText('Adds up to the total').waitFor();
+      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await top().getByLabel('Price in euros').fill('1,19');await b('Save changes').click();await page.getByText('Adds up to the total').waitFor();
       await b('Add 4 items to the pantry').click();await toast('4 items in the pantry');await page.waitForURL(/#pantry$/);await shot('pantry-after-receipt');
       let s=await state();assert.deepEqual(stockOf(s,/KICHERERB/),[[800,'g',false,'pantry']]);assert.equal(stockOf(s,/SAUERRAHM/)[0][3],'fridge');assert.equal(stockOf(s,/ERBSEN/)[0][3],'freezer');assert.equal(stockOf(s,/TRAGE/).length,0);
       const cents=s=>Object.values(s.buys).filter(b=>b.rid).reduce((a,b)=>a+b.cents,0);assert.equal(cents(s),681);assert.ok(Object.values(s.buys).filter(b=>b.rid).every(b=>b.store==='Billa'));
@@ -210,21 +213,21 @@ const server=http.createServer((q,r)=>{
     });
     await step('the same receipt twice; protected, empty and wrong files are said plainly',async()=>{
       const n=Object.keys((await state()).buys).length;
-      await go('#receipt');await give(['billa.pdf',first]);await page.getByText('already in the app').waitFor();await b('Add anyway').waitFor();await shot('receipt-again');await b('Discard').click();
-      await give(['a.pdf',first],['b.pdf',first]);await page.getByText('1 of 2').waitFor();await b('Skip').click();await page.getByText('2 of 2').waitFor();await b('Discard').click();
+      await go('#receipt');await give(['billa.pdf',first]);await page.getByText('already in the app').waitFor();await b('Add it a second time').waitFor();await shot('receipt-again');await b('Discard').click();
+      await give(['a.pdf',first],['b.pdf',first]);await page.getByText('1 of 2').waitFor();await b('Skip receipt').click();await page.getByText('2 of 2').waitFor();await b('Discard').click();
       await maker.setContent('<div style="width:80px;height:80px;background:#888"></div>');const picture=await maker.pdf();
       await give(['bild.pdf',picture]);await page.getByText('only a picture').waitFor();await shot('receipt-picture');
       await give(['kaputt.pdf',Buffer.from('%PDF-1.7 nothing here')],['bild.pdf',picture]);await page.getByText('kaputt.pdf: This PDF is damaged').waitFor();await page.getByText('bild.pdf: This PDF is only').waitFor();
       assert.equal(Object.keys((await state()).buys).length,n);
     });
     await step('reader link: only claude.ai, kept on the device; pasted photo result fills the pantry without spending',async()=>{
-      await page.getByRole('link',{name:/Photo of a receipt/}).click();const link=page.getByLabel('Address of the page');
-      await link.fill('https://claude.ai.example.org/x');await b('Save').click();await page.getByText('Only an address').waitFor();await shot('reader-link');
-      await link.fill('https://claude.ai/public/artifacts/0000');await b('Save').click();await page.waitForURL(/#receipt$/);
-      assert.equal(await page.getByRole('link',{name:/Photo of a receipt/}).getAttribute('href'),'https://claude.ai/public/artifacts/0000');assert.ok(!JSON.stringify(await state()).includes('claude.ai'));
+      await page.getByRole('link',{name:/Take a photo of a receipt/}).click();const link=page.getByLabel('Link to your receipt reader');
+      await link.fill('https://claude.ai.example.org/x');await b('Save link').click();await page.getByText('Only an address').waitFor();await shot('reader-link');
+      await link.fill('https://claude.ai/public/artifacts/0000');await b('Save link').click();await page.waitForURL(/#receipt$/);
+      assert.equal(await page.getByRole('link',{name:/Take a photo of a receipt/}).getAttribute('href'),'https://claude.ai/public/artifacts/0000');assert.ok(!JSON.stringify(await state()).includes('claude.ai'));
       const n=Object.keys((await state()).buys).length,haul='KN1 '+JSON.stringify({kind:'haul',store:null,d:null,time:null,total:null,items:[{name:'Paprika rot',count:3,q:null,u:null,price:null},{name:'Naturjoghurt <b>',count:1,q:500,u:'g',price:null}]});
       await ctx.grantPermissions(['clipboard-read','clipboard-write','camera']);await page.evaluate(t=>navigator.clipboard.writeText(t),haul);
-      await b('Paste').click();await page.getByText('Groceries in the photo').waitFor();await shot('haul-review');await b('Add 2 items to the pantry').click();await toast('2 items in the pantry');
+      await b('Paste copied list').click();await page.getByText('Groceries in the photo').waitFor();await shot('haul-review');await b('Add 2 items to the pantry').click();await toast('2 items in the pantry');
       const s=await state();assert.equal(Object.keys(s.buys).length,n);assert.deepEqual(stockOf(s,/Paprika/),[[3,'pc',false,'pantry']]);assert.equal(stockOf(s,/Naturjoghurt <b>/)[0][3],'fridge');
       // the reader hands the list over in the address: checked first, nothing saved, gone from the address
       const before=JSON.stringify(await state());await go('#receipt/'+encodeURIComponent(haul));await page.getByText('Groceries in the photo').waitFor();
@@ -235,11 +238,11 @@ const server=http.createServer((q,r)=>{
     await step('second purchase makes a standard item; a scan links it; the next receipt knows the values',async()=>{
       assert.equal(await page.evaluate(()=>KN.standards(Store.state).length),0);
       await go('#receipt');await page.getByLabel('Text of the receipt').fill(slip(await day(0),['KICHERERB. 400G','0,89 A'],['SAUERRAHM 250G','1,19 A'],['UNKLAR 1,?9','x']).join('\n'));await b('Read this text').click();
-      await page.getByText('Could not be read').waitFor();await shot('receipt-unreadable');await page.getByRole('button',{name:/^Add by hand/}).click();await b('Close').click();
+      await page.getByText('Lines that could not be read').waitFor();await shot('receipt-unreadable');await page.getByRole('button',{name:/^Add as an item/}).click();await b('Close').click();
       await b('Add 2 items to the pantry').click();await toast('in the pantry');assert.equal(await page.evaluate(()=>KN.standards(Store.state).length),2);
       await go('#shopping');const chip=page.getByRole('button',{name:'KICHERERB. 400G',exact:true});await shot('shopping-standard');
       await noShift(()=>chip.click(),'.chips');await toast('added');assert.equal(await chip.getAttribute('aria-pressed'),'true');await chip.click();await toast('removed');
-      await typeCode(CHICK);await b('Matches the pack').click();await page.getByText('Is this your “KICHERERB. 400G”?').waitFor();await shot('standard-ask');await b('Yes').click();await toast('stored for good');
+      await typeCode(CHICK);await b('Values are right').click();await page.getByText('Is this your “KICHERERB. 400G”?').waitFor();await shot('standard-ask');await b('Yes, link it').click();await toast('stored for good');
       await page.keyboard.press('Escape');let s=await state();const f=Object.values(s.foods).find(f=>f.code===CHICK);
       assert.deepEqual(stockOf(s,/KICHERERB|Kichererbsen/).map(x=>x.slice(0,3)),[[800,'g',true],[400,'g',true]]);assert.ok(Object.values(s.buys).filter(b=>/KICHERERB/.test(b.name)).every(b=>b.foodId===f.id));
       await typeCode(CHICK);await top().getByRole('radio',{name:'Eat'}).waitFor();await page.keyboard.press('Escape'); // asked only once
@@ -247,30 +250,30 @@ const server=http.createServer((q,r)=>{
       await page.getByText('Clever Kichererbsen, 118 kcal/100 g').waitFor();await page.getByText('standard item').waitFor();await shot('receipt-known');await b('Discard').click();
     });
     await step('pantry item without a food: link it for its values',async()=>{
-      await go('#pantry');await page.getByRole('button',{name:/^BANANEN/}).click();await b('Link a food for its values').click();await top().getByLabel('Search for a food').fill('banane');await top().getByRole('button',{name:/^Banana/}).first().click();await toast('stored for good');
+      await go('#pantry');await page.getByRole('button',{name:/^BANANEN/}).click();await b('Add nutrition values').click();await top().getByLabel('Search for a food').fill('banane');await top().getByRole('button',{name:/^Banana/}).first().click();await toast('stored for good');
       assert.ok(Object.values((await state()).lots).find(l=>/banan/i.test(l.name)).foodId);await page.keyboard.press('Escape');
     });
     await step('cooking: scan takes the stock, asks the amount, and never lists it twice',async()=>{
       await go('#cook/new');await page.getByLabel('Name').fill('Kichererbsen-Curry');
-      await b('Add by name').click();await page.getByLabel('Ingredient 1',{exact:true}).fill('Kichererbsen');await page.getByLabel(/^Amount of/).fill('400');
-      await b('Save').click();await page.getByRole('link',{name:'Start cooking'}).click();
+      await b('Type a name').click();await page.getByLabel('Ingredient 1',{exact:true}).fill('Kichererbsen');await page.getByLabel(/^Amount of/).fill('400');
+      await b('Save recipe').click();await page.getByRole('link',{name:'Start cooking'}).click();
       const scan=async()=>{await top().getByLabel('Search for a food').fill(CHICK);await page.keyboard.press('Enter')};
-      await b('Scan what you use').click();await shot('cook-scan');
-      await b('Use it').waitFor({timeout:20000});assert.match(await top().innerText(),/Vollmilch/);await b('Close').last().click();assert.equal(await page.locator('.back').count(),0); // the camera by itself
+      await b('Scan item').click();await shot('cook-scan');
+      await b('Add to this dish').waitFor({timeout:20000});assert.match(await top().innerText(),/Vollmilch/);await b('Close').last().click();assert.equal(await page.locator('.back').count(),0); // the camera by itself
       await page.evaluate(()=>{const m=navigator.mediaDevices;m.real=m.getUserMedia;m.getUserMedia=()=>Promise.reject(new DOMException('','NotFoundError'))}); // from here on typed numbers
-      await b('Scan what you use').click();await scan();await b('Use it').waitFor();await shot('cook-amount');
-      assert.equal(await top().getByLabel('Used for').inputValue(),'0');await top().getByLabel('How much',{exact:true}).fill('350');await b('Use it').click();await page.getByText('Taken: 350 g').waitFor();await shot('cook-taken');
-      await b('Finish').click();await page.getByText('What was really used?').waitFor();const amounts=top().getByLabel(/^Amount of/);
+      await b('Scan item').click();await scan();await b('Add to this dish').waitFor();await shot('cook-amount');
+      assert.equal(await top().getByLabel('Used for').inputValue(),'0');await top().getByLabel('How much',{exact:true}).fill('350');await b('Add to this dish').click();await page.getByText('Taken: 350 g').waitFor();await shot('cook-taken');
+      await b('Finish cooking').click();await page.getByText('What did you use?').waitFor();const amounts=top().getByLabel(/^Amount of/);
       assert.equal(await amounts.count(),1);assert.equal(await amounts.inputValue(),'350');
-      await b('Scan').click();await scan();assert.equal(await top().getByLabel('How much',{exact:true}).inputValue(),'350');await top().getByLabel('How much',{exact:true}).fill('300');await b('Use it').click();
-      assert.equal(await amounts.count(),1);assert.equal(await amounts.inputValue(),'300');await shot('cook-finish-scan');await b('Save').click();await toast('Cooked');
+      await b('Scan another food').click();await scan();assert.equal(await top().getByLabel('How much',{exact:true}).inputValue(),'350');await top().getByLabel('How much',{exact:true}).fill('300');await b('Add to this dish').click();
+      assert.equal(await amounts.count(),1);assert.equal(await amounts.inputValue(),'300');await shot('cook-finish-scan');await b('Save this meal').click();await toast('Cooked');
       const s=await state();assert.equal(stockOf(s,/KICHERERB|Clever Kichererbsen/).reduce((a,x)=>a+x[0],0),900);
       const l=Object.values(s.lots).find(l=>l.kind==='batch'&&/Curry/.test(l.name));assert.ok(l.n.kcal>0);await page.evaluate(()=>{const m=navigator.mediaDevices;m.getUserMedia=m.real});
     });
     await step('week: a purchase is corrected and deleted',async()=>{
       await go('#week');await page.evaluate(()=>0);if(!await page.getByRole('button',{name:/^Billa/}).count())await b('Week before').click();
       const n=Object.keys((await state()).buys).length;await page.getByRole('button',{name:/^Billa/}).click();await shot('week-buys');
-      await top().getByRole('button',{name:/^SAUERRAHM/}).first().click();await top().getByLabel('Price in euros').fill('2,19');await shot('week-buy');await b('Save').click();await toast('Saved');
+      await top().getByRole('button',{name:/^SAUERRAHM/}).first().click();await top().getByLabel('Price in euros').fill('2,19');await shot('week-buy');await b('Save changes').click();await toast('Saved');
       assert.ok(Object.values((await state()).buys).some(b=>b.cents===219));await top().getByRole('button',{name:/^SAUERRAHM/}).first().click();await b('Delete this purchase').click();await toast('deleted from the spending');
       assert.equal(Object.keys((await state()).buys).length,n-1);await page.keyboard.press('Escape');
     });
@@ -287,9 +290,9 @@ const server=http.createServer((q,r)=>{
       await page.setViewportSize({width:390,height:844});await b('Discard').click();
     });
     await step('sample recipes: added in one step, values shown, one undo',async()=>{
-      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add the ten recipes').click();await toast('Ten recipes added');
+      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add 10 sample recipes').click();await toast('Ten recipes added');
       assert.equal(await page.locator('.card').count(),n+10);await shot('cook-samples');await page.getByRole('link',{name:/Gnocchi bowl with salmon/}).click();await page.getByText('Per portion').first().waitFor();
-      await b('Put missing on the list').click();await toast('on the shopping list');await b('Undo').click();
+      await page.getByRole('button',{name:/missing items? on the shopping list/}).click();await toast('on the shopping list');await b('Undo').click();
     });
     await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
     let file;
@@ -298,9 +301,9 @@ const server=http.createServer((q,r)=>{
       await ctx.route('https://script.google.com/**',r=>{const q=JSON.parse(r.request().postData());if(down)return r.abort();
         const out=q.key!==K?(bad++,{ok:false,code:'key'}):q.op==='get'?(q.rev===rev?{ok:true,rev,same:true}:{ok:true,rev,data}):q.base!==rev?{ok:false,code:'conflict',rev,data}:(data=q.data,{ok:true,rev:++rev});
         return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(out)})});
-      const on=async(u,k)=>{await page.getByLabel('Address of the web app').fill(u);await page.getByLabel('Key').fill(k);await b('Switch on').click()};
+      const on=async(u,k)=>{await page.getByLabel('Web app address').fill(u);await page.getByLabel('Key').fill(k);await b('Turn on sync').click()};
       await go('#more/sync');await on('https://example.com/exec',K);await page.getByText('The address starts with').waitFor();
-      await on(U,'x'.repeat(40));await page.locator('.syncline',{hasText:'The key is not right'}).waitFor();assert.ok(bad);await b('Switch off on this device').click();
+      await on(U,'x'.repeat(40));await page.locator('.syncline',{hasText:'The key is not right'}).waitFor();assert.ok(bad);await b('Turn off sync here').click();
       await on(U,K);await page.locator('.syncline',{hasText:/^Synced \d/}).waitFor();await shot('sync');assert.ok(!data.includes(K));
       const names=()=>Object.values(JSON.parse(data).state.shop).map(i=>i.name),until=async f=>{for(let i=0;i<40&&!f();i++)await page.waitForTimeout(100);assert.ok(f())};
       await go('#shopping');const q=page.getByLabel('Add to the list');await q.fill('Kapern');await page.keyboard.press('Enter');await until(()=>names().includes('Kapern'));
@@ -309,15 +312,15 @@ const server=http.createServer((q,r)=>{
       await q.fill('halb getippt');await page.evaluate(()=>dispatchEvent(new Event('online')));await page.waitForFunction(()=>Store.state.shop.other);assert.equal(await q.inputValue(),'halb getippt');
       await q.fill('');await q.blur();await page.getByText('Vom Laptop').waitFor();assert.ok(!names().includes('Kapern'));
       down=true;await page.evaluate(()=>dispatchEvent(new Event('online')));await go('#more');await page.getByText('Google could not be reached').first().waitFor();down=false;
-      await go('#more/sync');await b('Switch off on this device').click();assert.equal(await page.evaluate(()=>localStorage.getItem('kogsnutrition-sync')),null);
+      await go('#more/sync');await b('Turn off sync here').click();assert.equal(await page.evaluate(()=>localStorage.getItem('kogsnutrition-sync')),null);
     });
     await step('backup, wipe, import; the same file again changes nothing',async()=>{
       await go('#more');await shot('more');await go('#more/backup');await shot('backup');
-      const [d]=await Promise.all([page.waitForEvent('download'),b('Save the file').click()]);file=await d.path();await toast('Backup saved');
+      const [d]=await Promise.all([page.waitForEvent('download'),b('Save backup file').click()]);file=await d.path();await toast('Backup saved');
       const before=await state();
       await go('#more/delete');assert.ok(await b('Delete all data').isDisabled());await page.getByLabel(/Type “delete”/).fill('delete');await b('Delete all data').click();await toast('deleted');
       assert.equal(Object.keys((await state()).foods).length,0);
-      await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Merge this backup?').waitFor();await shot('import');await b('Merge').click();await toast('Backup merged');
+      await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Add this backup to your data?').waitFor();await shot('import');await b('Add backup to my data').click();await toast('Backup added');
       const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys','marks'])assert.deepEqual(after[k],before[k],k);
       await page.locator('input[type=file]').setInputFiles(file);await page.getByText('already here').waitFor();await b('Close').last().click();
       await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a Morrow Table backup');

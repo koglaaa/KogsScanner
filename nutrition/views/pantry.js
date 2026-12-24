@@ -8,11 +8,11 @@ const line=s=>row({title:s.lot.name,lead:s.lot.kind==='batch'?P.disc('lunch','m'
 function groups(){
   const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
   const hit=all.filter(s=>(!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept)&&words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
-  if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. One receipt fills it: the PDF from the shop’s app, or a photo of the receipt or of your groceries.',h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn',href:'#scan'},icon('scan'),'Scan a product'),btn('Find by name',add))));
+  if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. One receipt fills it: the PDF from the shop’s app, or a photo of the receipt or of your groceries.',h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn',href:'#scan'},icon('scan'),'Scan a barcode'),btn('Search by name',add))));
   if(!hit.length)return h('p',{class:'soft'},query?`Nothing here matches “${query}”.`:'Nothing here.');
   if(filter==='dates'){
     const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
-    return h('div',{class:'cols c2'},d.length?panel({title:'Dates to look at'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'Without a date'},rest.map(line)));
+    return h('div',{class:'cols c2'},d.length?panel({title:'Expired or expiring soon'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'No date entered'},rest.map(line)));
   }
   const batch=hit.filter(s=>s.lot.kind==='batch'&&(filter==='all'||s.lot.loc===filter)),food=l=>hit.filter(s=>s.lot.kind!=='batch'&&s.lot.loc===l);
   const cooked=batch.length&&panel({title:'Cooked portions'},batch.map(line));
@@ -49,21 +49,21 @@ function lotSheet(id){
     const fact=(t,v,b,fn,sub)=>row({title:t,sub,fig:h('span',{class:'factv'},v),after:h('button',{type:'button',class:'txt',onclick:fn,'aria-label':`${b}: ${t}`},b)});
     sh.body(h('div',{class:'stack'},s.state==='blocked'&&P.warn('The use-by date has passed. It is left out of suggestions and cannot be eaten or cooked from here. If the date is wrong, change it.'),
       h('div',{class:'rows'},
-        fact('Left',P.qty(s.q,l.unit),'Count again',()=>part(s,'count')),
+        fact('Left',P.qty(s.q,l.unit),'Correct amount',()=>part(s,'count')),
         fact('Place',P.LOC[l.loc],'Move',()=>part(s,'move')),
         fact('Date',P.status(s),'Change',()=>dates(s)),
         l.kind==='batch'?row({title:'Cooked',fig:h('span',null,l.cooked?P.dweek(l.cooked):'')})
-          :fact('Opened',open?P.dshort(open):'No',open?'Not open':'Opened today',()=>run({t:'lot.edit',lotId:l.id,opened:open?null:App.today()},{say:open?'Marked as not opened':'Marked as opened today'})),
+          :fact('Opened',open?P.dshort(open):'No',open?'Mark as closed':'Mark as opened',()=>run({t:'lot.edit',lotId:l.id,opened:open?null:App.today()},{say:open?'Marked as not opened':'Marked as opened today'})),
         l.bought&&row({title:'Bought',fig:h('span',null,P.dweek(l.bought))}),
         l.frozen&&row({title:'Frozen',fig:h('span',null,P.dweek(l.frozen))})),
       l.kind==='batch'&&P.track()!=='none'&&l.partial&&h('div',{class:'sect'},h('h3',null,'Values'),P.label([{head:'per portion',sum:l.partial}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(l.partial,'ingredient'))),
-      l.kind==='food'&&!s.food&&h('div',{class:'btns'},btn('Link a food for its values',()=>Food.pickFood(`Which food is “${l.name}”?`,f=>run({t:'mark.link',name:l.name,foodId:f.id},{say:'Linked. The values are now stored for good.'}))))));
-    sh.foot(h('div',{class:'btns'},btn('Throw away',()=>part(s,'waste')),btn('Use some',()=>part(s,'use')),
-      s.state!=='blocked'&&btn('Eat',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
+      l.kind==='food'&&!s.food&&h('div',{class:'btns'},btn('Add nutrition values',()=>Food.pickFood(`Which food is “${l.name}”?`,f=>run({t:'mark.link',name:l.name,foodId:f.id},{say:'Linked. The values are now stored for good.'}))))));
+    sh.foot(h('div',{class:'btns'},btn('Throw away',()=>part(s,'waste')),btn('Take out',()=>part(s,'use')),
+      s.state!=='blocked'&&btn('Log as eaten',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
   }
   show();
 }
-const WHAT={use:['Use some','Take out','For cooking or for someone else. Nothing is written to the diary.'],count:['Count again','Save','How much is really left?'],waste:['Throw away','Throw away','Counted under “Thrown away” in the week.'],move:['Move','Move',null]};
+const WHAT={use:['Take out','Take out','For cooking or for someone else. Nothing is written to the diary.'],count:['Correct amount','Save new amount','How much is really left?'],waste:['Throw away','Throw away','Counted under “Thrown away” in the week.'],move:['Move','Move',null]};
 function part(s,what){
   const l=s.lot,[title,go,note]=WHAT[what],sh=sheet({title,sub:l.name});
   const a=amount({food:s.food,units:units(s),q:s.q,u:l.unit,label:what==='count'?'Left now':'How much',result:(q,u)=>{
@@ -94,6 +94,6 @@ function part(s,what){
 }
 function dates(s){
   const sh=sheet({title:'Date',sub:s.lot.name}),d=P.dateForm(s.lot.date);
-  sh.body(d.el);sh.foot(btn('Save',()=>{if(!d.ok())return sh.error('Choose the date, or “No date”.');if(run({t:'lot.edit',lotId:s.lot.id,date:d.get()},{say:'Date saved',sheet:sh}))sh.close()},'main'));
+  sh.body(d.el);sh.foot(btn('Save date',()=>{if(!d.ok())return sh.error('Choose the date, or “No date”.');if(run({t:'lot.edit',lotId:s.lot.id,date:d.get()},{say:'Date saved',sheet:sh}))sh.close()},'main'));
 }
 })();

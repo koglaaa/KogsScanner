@@ -24,7 +24,7 @@ function start(r,n){
   const s=KN.scale(r,n),pages=[null,...r.steps];let at=0;
   const box=h('div',{class:'fbody'}),bar=h('i'),title=h('h2',{tabindex:'-1'}),foot=h('div',{class:'ffoot'});
   full=h('div',{class:'full',role:'dialog','aria-modal':'true','aria-label':'Cooking '+r.name},
-    h('div',{class:'fhead'},title,btn([icon('scan'),'Scan'],()=>scanUse(r,n,plan(r,n).lines,u=>{put(used,u);if(!at)show()}),'small',{'aria-label':'Scan what you use'}),ib('close','Stop cooking',()=>go('#cook/'+encodeURIComponent(r.id)))),h('div',{class:'prog'},bar),box,foot);
+    h('div',{class:'fhead'},title,btn([icon('scan'),'Scan item'],()=>scanUse(r,n,plan(r,n).lines,u=>{put(used,u);if(!at)show()}),'small'),ib('close','Stop cooking',()=>go('#cook/'+encodeURIComponent(r.id)))),h('div',{class:'prog'},bar),box,foot);
   const timersBox=h('div',{class:'timers'});
   const timerBtn=t=>{const b=h('button',{type:'button',class:'btn timer',onclick:()=>{
     if(!t.end){audio||=window.AudioContext?new AudioContext():null;audio?.resume?.();t.end=Date.now()+t.s*1000;t.rang=false;if(!timers.includes(t))timers.push(t)}else{t.end=0;timers=timers.filter(x=>x!==t)}
@@ -46,7 +46,7 @@ function start(r,n){
     box.replaceChildren(...[at?h('p',{class:'steptext'},pages[at]):h('div',{class:'panel'},h('div',{class:'rows'},s.ing.map((i,j)=>{const u=got(j);return row({title:i.n,sub:u?`Taken: ${P.qty(u.q,u.u)}`:null,fig:i.q?P.qfig(i.q,i.u):null})}),used.filter(x=>x.ing==null).map(u=>row({title:u.name,sub:'Taken as well',fig:P.qfig(u.q,u.u)})),!s.ing.length&&!used.length&&row({title:'No ingredients listed'}))),timersBox,at<pages.length-1&&h('div',{class:'upnext'},h('b',null,at?'Then':'First'),h('p',null,pages[at+1]))].filter(Boolean));
     box.scrollTop=0;paint();
     const last=at===pages.length-1;
-    foot.replaceChildren(btn('Back',()=>{at--;show()},'',{disabled:!at}),btn(last?'Finish':'Next',()=>{if(last)finish(r,n);else{at++;show()}},'main'));
+    foot.replaceChildren(btn('Previous step',()=>{at--;show()},'',{disabled:!at}),btn(last?'Finish cooking':'Next step',()=>{if(last)finish(r,n);else{at++;show()}},'main'));
   }
   full.addEventListener('keydown',e=>{
     if(e.key==='Escape')go('#cook/'+encodeURIComponent(r.id));
@@ -93,11 +93,11 @@ function scanUse(r,n,lines,done){
     const open=lots().length?[]:KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='food'&&!x.lot.foodId&&x.state!=='blocked');
     if(!open.length)return howMuch(r,n,f,lots(),lines,done,linked);
     open.sort((a,b)=>like(b.lot.name,f.name)-like(a.lot.name,f.name));
-    const s=sheet({title:'Which of these is it?',sub:f.name});
+    const s=sheet({title:'Which pack are you using?',sub:f.name});
     s.body(h('div',{class:'stack'},h('div',{class:'rows'},open.map(x=>row({title:x.lot.name,sub:P.LOC[x.lot.loc],fig:P.qfig(x.q,x.lot.unit),onclick:()=>{
       if(run({t:'mark.link',name:x.lot.name,foodId:f.id},{say:'Linked. The values are now stored for good.',sheet:s})){s.close();howMuch(r,n,f,lots(),lines,done,true)}}}))),
       h('p',{class:'note'},'It is remembered, so the next scan finds it at once.')));
-    s.foot(btn('None of these',()=>{s.close();howMuch(r,n,f,[],lines,done)}));
+    s.foot(btn('None of these packs',()=>{s.close();howMuch(r,n,f,[],lines,done)}));
   },{scan:true,sub:r.name});
 }
 function howMuch(r,n,f,lots,lines,done,linked){
@@ -115,7 +115,7 @@ function howMuch(r,n,f,lots,lines,done,linked){
     const x=Food.conv(f,q,u,base);return x>lot.q+.001?`Only ${P.qty(lot.q,base)} there.`:x>=lot.q-.001?'All of it':`${P.qty(+(lot.q-x).toFixed(2),base)} stays`}});
   forI.addEventListener('change',()=>{const v=need();if(v)a.set(v,base)});
   s.body(h('div',{class:'stack'},linked&&h('p',{class:'note'},'Linked. The values are now stored for good.'),a.el,ings.length>0&&field('Used for',forI)));
-  s.foot(btn('Use it',()=>{
+  s.foot(btn('Add to this dish',()=>{
     const g=a.get();if(!g)return s.error('Enter an amount above 0.');
     const x=lot?Food.conv(f,g.q,g.u,base):g.q;
     if(lot&&x>lot.q+.001)return s.error(`Only ${P.qty(lot.q,base)} there.`);
@@ -126,7 +126,7 @@ function howMuch(r,n,f,lots,lines,done,linked){
 
 // ---- finish: every line says how much and from where ----
 function finish(r,n){
-  const today=App.today(),sh=sheet({title:'What was really used?',sub:r.name,tall:true}),{lines,bare}=plan(r,n);
+  const today=App.today(),sh=sheet({title:'What did you use?',sub:r.name,tall:true}),{lines,bare}=plan(r,n);
   const box=h('div',{class:'ings'}),inc=h('p',{class:'note'});
   const loose=()=>bare.filter(b=>!lines.some(l=>l.ing===b.ing)).map(b=>b.n);
   const incomplete=()=>{const l=[...new Set(lines.filter(x=>x.q&&KN.nutrients(P.food(x.foodId),x.q,x.u).kcal===null).map(x=>x.name))];
@@ -151,10 +151,10 @@ function finish(r,n){
   const over=()=>made.value-me.value-ot.value;
   const upd=()=>{const x=over();rest.className='result'+(x<0?' bad':'');rest.textContent=x<0?'More eaten than made.':x?`${P.qty(x,'portion')} left to store`:'Nothing left to store'};upd();
   const count=(t,s)=>h('div',{class:'row'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,t)),s.el));
-  const add=btn('Something else',()=>Food.pickFood('What else was used?',f=>{const lots=KN.available(P.st(),{foodId:f.id,name:f.name},today).lots;lines.push({name:f.name,foodId:f.id,lotId:null,q:100,u:f.per,lots});drawLines()}));
-  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add,btn([icon('scan'),'Scan'],()=>scanUse(r,n,lines,u=>{place(lines,u);drawLines()}))),inc,
+  const add=btn('Add another food',()=>Food.pickFood('What else was used?',f=>{const lots=KN.available(P.st(),{foodId:f.id,name:f.name},today).lots;lines.push({name:f.name,foodId:f.id,lotId:null,q:100,u:f.per,lots});drawLines()}));
+  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add,btn([icon('scan'),'Scan another food'],()=>scanUse(r,n,lines,u=>{place(lines,u);drawLines()}))),inc,
     h('div',{class:'rows sep'},count('Portions made',made),count('Eaten now by me',me),count('Eaten now by others',ot)),rest,meal.el,loc.el,date.el));
-  sh.foot(btn('Save',()=>{
+  sh.foot(btn('Save this meal',()=>{
     if(over()<0)return sh.error('More eaten than made. Check the portions.');
     if(lines.some(x=>x.bad))return sh.error('One amount is not a number.');
     if(!date.ok())return sh.error('Choose the date, or “No date”.');

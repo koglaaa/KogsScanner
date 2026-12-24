@@ -35,18 +35,21 @@ function linesFromItems(items) {
 
 /* ---------- names ---------- */
 
+// German joins words, so a household word inside a food name must not count: Sonnenblumenbrot, Schwammerl, Serviettenknödel,
+// Bauernpfandl, Pflastersteine (gingerbread). Flowers are a word that starts or ends with "blumen".
 const NON_FOOD = new RegExp([
-  'sackerl', 'tragetasche', 'papiertasche', 'einkaufstasche', 'pfand', 'leergut', 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
+  'sackerl', 'tragetasche', 'papiertasche', 'einkaufstasche', 'pfand(?!l(?:\\b|n))', 'leergut', 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
   'gutschein', 'toilettenpapier', 'klopapier', '\\bwc\\b', 'küchenrolle', 'kuechenrolle', 'taschentuch', 'taschentüch', 'zahnpasta', 'zahncreme',
   'zahnbürste', 'shampoo', 'duschgel', '\\bseife', 'flüssigseife', '\\bdeo', 'windel', 'batterie', 'müllsack', 'müllbeutel', 'alufolie',
-  'frischhaltefolie', 'backpapier', 'serviette', '\\bkerze', 'zeitung', 'zigarette', 'tabak', 'katzen(?!zungen)', 'hunde', 'reiniger',
-  'weichspüler', 'weichspueler', '\\bputz', 'schwamm', 'rasier', 'tampon', 'slipeinlage', '\\bwatte', 'pflaster', 'blumen(?!kohl)', 'feuerzeug',
+  'frischhaltefolie', 'backpapier', 'serviette(?!n-?kn)', '\\bkerze', 'zeitung', 'zigarette', 'tabak', 'katzen(?!zungen)', 'hunde(?!rt)', 'reiniger',
+  'weichspüler', 'weichspueler', '\\bputz', 'schwamm(?!erl)', 'rasier', 'tampon', 'slipeinlage', '\\bwatte', 'pflaster(?!stein)', '\\bblumen(?!kohl|honig)', 'blumen(?![a-zäöüß])', 'feuerzeug',
   'liefergebühr', 'versand', 'servicegebühr'
 ].join('|'), 'i');
 const isFood = name => !NON_FOOD.test(String(name ?? ''));
+const isDeposit = name => /pfand(?!l(?:\b|n))|leergut/i.test(String(name ?? ''));
 
-const FREEZER = /\btk\b|^tk[- ]|tiefk|gefroren|speiseeis|\beis\b|eiscreme|pizza|fischst|pommes/i;
-const SHELF = /h-?milch|haltbar|erdnuss|kokos|pulver|nudel|spaghetti|\breis\b|dose|konserve|chips|keks|schoko|waffel|zwieback|essig|sauce|sugo/i;
+const FREEZER = /\btk\b|^tk[- ]|tiefk|gefroren|speiseeis|\beis\b|eiscreme|pizza(?!teig|k[äa]|tomat|gew|sauce|so[sß]|mehl|schinken|salami)|fischst|pommes/i;
+const SHELF = /brot\b|semmel|weckerl|geb[äa]ck|striezel|kipferl|toast|suppe|h-?milch|haltbar|erdnuss|kokos|pulver|nudel|spaghetti|\breis\b|dose|konserve|chips|keks|schoko|waffel|zwieback|essig|sauce|sugo/i;
 const FRIDGE = /milch|jogh|jogurt|butter|käse|kaese|topfen|rahm\b|sahne|obers|schinken|wurst|würst|speck|fleisch|hühner|huehner|\bhuhn|hendl|\bpute|\brind|schwein|faschiert|lachs|\bfisch|\beier\b|tofu|salat|hummus|mozzarella|gouda|emmentaler|\bfeta\b|parmesan|skyr|kefir|margarine|teig\b/i;
 function guessLoc(name) {
   const s = String(name ?? '');
@@ -164,7 +167,6 @@ const isTotal = l => TOTAL.test(l) && !NOT_TOTAL.test(l) && !SUBTOTAL.test(l);
 
 const DISCOUNT_WORDS = /^(?:(?:jö|aktions?|mengen|sofort|treue|preis|lidl ?plus)[\s-]*)?(?:rabatt|nachlass|preisvorteil|ersparnis)(?!\p{L})|^-\s?\d{1,2}\s?%|^minus\s?\d{1,2}\s?%|^aktion\s*-/iu;
 const DISCOUNT_HINT = /rabatt|nachlass|preisvorteil|^-?\s?\d{1,2}\s?%|^aktion$|^jö\b/i;
-const DEPOSIT_BACK = /leergut|pfand/i;
 const STORNO = /(?:^|\W)(?:sofort|zeilen|artikel)?-?storno(?:\W|$)/i;
 // ends like a price whose digits could not be read
 const LOOKS_PRICED = /\d\s?[.,]\s?[\dOolI?]{2}\s*(?:€|EUR)?\s*[A-D*]?$/;
@@ -231,7 +233,7 @@ function readItems(lines, end) {
   };
   const discount = (cents, label) => {
     const above = items[items.length - 1];
-    const back = DEPOSIT_BACK.test(label);
+    const back = isDeposit(label);
     if (subtotal || back || !above) { extra -= cents; return; }
     const part = Math.min(cents, above.cents);
     above.cents -= part;
@@ -335,7 +337,7 @@ function readItems(lines, end) {
 // A discount (or returned deposit) on the whole receipt is shared by price, to the cent, so that the
 // items add up to what was paid; deposit items keep their price.
 function spread(items, off) {
-  const onto = items.filter(x => x.cents > 0 && !/pfand|leergut/i.test(x.name));
+  const onto = items.filter(x => x.cents > 0 && !isDeposit(x.name));
   const sum = onto.reduce((s, x) => s + x.cents, 0);
   const take = Math.min(off, sum);
   if (!(take > 0)) return;
@@ -455,6 +457,6 @@ function propose(state, parsed) {
   });
 }
 
-const Receipt = { linesFromItems, parse, isFood, guessLoc, rid, propose };
+const Receipt = { linesFromItems, parse, isFood, isDeposit, guessLoc, rid, propose };
 if (typeof module !== 'undefined' && module.exports) module.exports = Receipt; else root.Receipt = Receipt;
 })(typeof self !== 'undefined' ? self : this);

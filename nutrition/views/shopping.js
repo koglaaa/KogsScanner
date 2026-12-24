@@ -23,17 +23,17 @@ Views.shopping={
     const q=input({placeholder:'Add, for example “2 l Milch”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;q.value='';run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'})};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
-      h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Record what I bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
+      h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
     const by=new Map();for(const i of open){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}
     const groups=[...by].sort((a,b)=>Depts.order(a[0],b[0])).map(([d,l])=>panel({title:d||'Other',lead:P.deptDisc(d)},l.map(item)));
-    const bought=got.length>0&&panel({title:'Bought',action:txt('Clear',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})},got.map(i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true})));
-    return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean),
+    const bought=got.length>0&&panel({title:'Bought',action:txt('Clear these',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})},got.map(i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true})));
+    return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean),
       body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty('The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought))};
   }};
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
 function standards(open){
   const list=KN.standards(P.st()).slice(0,15);if(!list.length)return null;
-  return panel({title:'Your standard items'},h('div',{class:'chips'},list.map(x=>{
+  return panel({title:'You often buy'},h('div',{class:'chips'},list.map(x=>{
     const name=x.food?.name||x.name,on=open.find(i=>x.foodId&&i.foodId===x.foodId||[name,x.name].some(n=>n.toLowerCase()===i.name.toLowerCase()));
     return h('button',{type:'button',class:'btn small chip','aria-pressed':String(!!on),key:'c-'+x.key,onclick:()=>on?run({t:'shop.del',itemId:on.id},{say:name+' removed'})
       :run({t:'shop.add',items:[{name,foodId:x.foodId||null,q:x.one?.q??1,u:x.one?.u||'pc',aisle:x.aisle||'',need:[],src:'me'}]},{say:name+' added'})},icon(on?'check':'plus'),h('span',null,name))})));
@@ -49,8 +49,8 @@ function itemSheet(id){
   const s=sheet({title:i.name}),name=input({value:i.name}),aisle=P.aislePick(P.deptOf(i)),f=P.food(i.foodId);
   const a=amount({food:f,units:unitList(f,i.u),q:i.q,u:i.u||'pc',result:q=>q===null?'No amount: buy as needed.':f?Food.stockText(f):''});
   s.body(h('div',{class:'stack'},field('Name',name),a.el,field('Department',aisle),
-    h('div',{class:'btns'},btn('Remove from the list',()=>{if(run({t:'shop.del',itemId:id},{say:i.name+' removed',sheet:s}))s.close()},'red'),btn('Bought',()=>{s.close();record([id])}))));
-  s.foot(btn('Save',()=>{
+    h('div',{class:'btns'},btn('Remove from the list',()=>{if(run({t:'shop.del',itemId:id},{say:i.name+' removed',sheet:s}))s.close()},'red'),btn('Mark as bought',()=>{s.close();record([id])}))));
+  s.foot(btn('Save changes',()=>{
     const g=a.get();if(a.input.value.trim()&&!g)return s.error('Enter an amount above 0, or leave it empty.');
     if(run({t:'shop.edit',itemId:id,name:name.value,aisle:aisle.value,...(g||{q:null})},{say:'Saved',sheet:s}))s.close()},'main'));
 }
@@ -72,10 +72,10 @@ function record(ids){
     const last=Object.values(P.st().lots).filter(l=>i.foodId?l.foodId===i.foodId:l.name===i.name).sort((x,y)=>y.at-x.at)[0];
     const inP=h('input',{type:'checkbox',checked:true,onchange:()=>{box.querySelectorAll('input').forEach(x=>x.disabled=!inP.checked)}});
     const loc=P.place(last?.loc||Depts.place(P.deptOf(i))),date=P.dateForm(null),box=h('div',{class:'stack'},loc.el,date.el);
-    const link=btn(f?'Values: '+f.name:'Link a food for its values',()=>Food.pickFood(`Which food is “${i.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get();a=make();if(g&&unitList(f).some(y=>y[0]===g.u))a.set(g.q,g.u);abox.replaceChildren(a.el);link.textContent='Values: '+f.name}));
+    const link=btn(f?'Values: '+f.name:'Add nutrition values',()=>Food.pickFood(`Which food is “${i.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get();a=make();if(g&&unitList(f).some(y=>y[0]===g.u))a.set(g.q,g.u);abox.replaceChildren(a.el);link.textContent='Values: '+f.name}));
     s.body(h('div',{class:'stack'},abox,h('div',{class:'two'},field('Price',price,'optional'),field('Day',day)),where.el,
       h('label',{class:'checkline'},inP,h('b',null,'Put it in the pantry')),box,h('div',{class:'btns'},link)));
-    s.foot(h('div',{class:'btns'},ids.length>1&&btn('Skip',next),btn(n<ids.length-1?'Save and next':'Save',()=>{
+    s.foot(h('div',{class:'btns'},ids.length>1&&btn('Skip this item',next),btn(n<ids.length-1?'Save, next item':'Save purchase',()=>{
       const g=a.get();if(!g)return s.error('Enter an amount above 0.');
       const pt=price.input.value.trim(),p=pt?KN.parseNum(pt):null;if(pt&&p===null)return s.error('Enter the price like 2,49, or leave it empty.');
       if(!day.value)return s.error('Choose the day.');

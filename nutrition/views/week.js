@@ -24,7 +24,7 @@ Views.week={
           ),
         w.loggedDays&&show?panel({title:`Average of ${w.loggedDays} logged ${P.plural(w.loggedDays,'day')}`},h('div',{class:'pbody'},label([{sum:w.avg}],{keys,unknown:'–',targets:pr.targets}),h('p',{class:'note'},P.gaps(w.avg,'entry')))):panel({title:'Average'},h('div',{class:'pbody'},h('p',{class:'soft'},w.loggedDays?`${w.loggedDays} ${P.plural(w.loggedDays,'day')} logged`:'Nothing logged this week'))),
         h('div',{class:'stack'},
-          panel({title:'Kitchen and shop'},
+          panel({title:'Cooking and shopping'},
             row({title:'Cooked',sub:goal?`Your own number is ${goal}`:null,fig:f(w.cooked,P.plural(w.cooked,'time'))}),
             row({title:'Spent',sub:[budget&&`Your budget is ${P.eur(budget*100)}`,w.buysWithoutPrice&&`${w.buysWithoutPrice} ${P.plural(w.buysWithoutPrice,'purchase')} without a price`].filter(Boolean).join('. ')||null,fig:P.fig(P.eur(w.spentCents)),...(buys.length&&{onclick:()=>buysSheet(m,end),key:'spent'})}),
             byShop.size>1&&[...byShop].map(([k,c])=>row({title:k,fig:P.fig(P.eur(c)),onclick:()=>buysSheet(m,end,k),key:'shop-'+k})),
@@ -56,7 +56,7 @@ function buySheet(id){
   s.body(h('div',{class:'stack'},field('Name',name),h('div',{class:'two'},field('Price',price),field('Day',day)),field('Shop',shop),
     h('p',{class:'note'},'This changes the spending only. The amount at home is corrected in the pantry.'),
     h('div',{class:'btns'},btn('Delete this purchase',()=>{if(run({t:'buy.del',buyId:id},{say:b.name+' deleted from the spending',sheet:s}))s.close()},'red'))));
-  s.foot(btn('Save',()=>{
+  s.foot(btn('Save changes',()=>{
     const t=price.input.value.trim(),neg=/^[-−–]/.test(t),v=t?KN.parseNum(t.replace(/^[-−–]\s*/,'')):null;
     if(!name.value.trim())return s.error('Enter a name.');
     if(t&&v===null)return s.error('Enter the price like 2,49, or leave it empty.');

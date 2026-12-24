@@ -45,8 +45,8 @@ async function openCode(code,ctx={}){
     const off=r.kind==='offline';
     s.body(h('div',{class:'stack'},warn(off?'There is no connection. This product is not saved on this device yet.':r.kind==='invalid'?r.reason:'Open Food Facts is not reachable at the moment. The product may well be in it.'),
       h('p',{class:'soft'},'Try again, or enter the values from the label now.')));
-    const again=btn('Try again',async()=>{again.disabled=true;again.textContent='Trying…';await go()},'main');
-    s.foot(h('div',{class:'btns'},btn('Enter from label',()=>fillForm(s,{code:c.code,ctx,title:'New product'})),again));
+    const again=btn('Search again',async()=>{again.disabled=true;again.textContent='Trying…';await go()},'main');
+    s.foot(h('div',{class:'btns'},btn('Type in the values',()=>fillForm(s,{code:c.code,ctx,title:'New product'})),again));
     if(!off&&r.retryAfter){let n=Math.min(60,r.retryAfter);again.disabled=true;
       const tick=()=>{if(!s.open||!again.isConnected)return;if(n<=0){again.disabled=false;again.textContent='Try again';return}again.textContent=`Try again in ${n} s`;n--;setTimeout(tick,1000)};tick()}
   };
@@ -66,7 +66,7 @@ function confirmNew(s,f,warnings,ctx){
   s.tall(false);  s.title(f.name,nameSub(f));
   s.body(h('div',{class:'stack'},h('p',null,'First time here. Compare it with the pack once.'),facts(f,warnings)));
   s.foot(h('div',{class:'btns'},btn('Correct values',()=>fillForm(s,{food:f,ctx,title:'Correct values',warnings})),
-    btn('Matches the pack',()=>{const r=run({t:'food.save',food:f},{sheet:s});if(r)showFood(s,P.food(r.id),ctx)},'main')));
+    btn('Values are right',()=>{const r=run({t:'food.save',food:f},{sheet:s});if(r)showFood(s,P.food(r.id),ctx)},'main')));
 }
 
 // ---- known food: actions first, facts below ----
@@ -82,7 +82,7 @@ function showFood(s,f,ctx){
   const box=h('div');
   const show=k=>{const x=forms[k]();box.replaceChildren(x.el);s.foot(x.foot)};
   const tabs=choice({label:'What to do',hide:true,cls:'tabs',value:ctx.recipe?'recipe':ctx.tab||'eat',
-    options:[ctx.recipe&&['recipe','To recipe'],['eat','Eat'],['pantry','To pantry'],['list','To list']].filter(Boolean),onchange:show});
+    options:[ctx.recipe&&['recipe','To recipe'],['eat','Eat'],['pantry','To pantry'],['list','To shopping']].filter(Boolean),onchange:show});
   s.body(h('div',{class:'stack'},tabs.el,box,
     h('div',{class:'sect'},h('h3',null,'Values per 100 '+f.per),facts(f,[],true)),
     h('div',{class:'btns'},btn('Correct values',()=>openForm({food:f,ctx:{back:true,onclose:()=>{const n=P.food(f.id);if(n&&s.open)showFood(s,n,ctx);else s.close()}}})),
@@ -106,7 +106,7 @@ function askStandard(s,f,list,ctx){
   s.body(h('div',{class:'stack'},h('p',{class:'lead'},one?`Is this your “${list[0].name}”?`:'Is this your …?'),
     one?h('p',{class:'soft'},line(list[0])):h('div',{class:'answers'},list.map(x=>h('button',{type:'button',class:'ans',onclick:()=>yes(x)},h('span',null,x.name,h('small',null,line(x)))))),
     h('p',{class:'note'},'The name is from your receipts. Once linked, every receipt brings the values along.')));
-  s.foot(h('div',{class:'btns'},btn('No',no),one&&btn('Yes',()=>yes(list[0]),'main')));
+  s.foot(h('div',{class:'btns'},btn('No, another product',no),one&&btn('Yes, link it',()=>yes(list[0]),'main')));
 }
 const finish=ctx=>{closeAll();ctx.after?.()};
 
@@ -117,7 +117,7 @@ function eatForm(s,f,ctx){
   let auto=!ctx.lotId;if(ctx.lotId)sel.value=ctx.lotId;
   const units=P.unitsFor(f);
   if(lots.some(x=>x.lot.unit==='pc')&&!units.some(u=>u[0]==='pc'))units.push(['pc','piece']);
-  const main=btn('Eat',()=>{
+  const main=btn('Log as eaten',()=>{
     const g=a.get();if(!g){s.error('Enter an amount above 0.');a.input.focus();return}
     const lot=lots.find(x=>x.lot.id===sel.value);
     if(lot){
@@ -131,7 +131,7 @@ function eatForm(s,f,ctx){
     if(auto){const fit=g&&lots.find(x=>{const n=conv(f,g.q,g.u,x.lot.unit);return n!==null&&n<=x.q+.001});sel.value=fit?fit.lot.id:''}
   }});
   const meal=choice({label:'Meal'+(d===today?'':', '+P.dweek(d)),options:Object.entries(P.MEAL),value:ctx.meal||P.mealNow()});
-  return{el:h('div',{class:'stack'},a.el,meal.el,lots.length?field('Take from',sel):h('p',{class:'note'},'None at home, so only the diary changes.')),foot:main};
+  return{el:h('div',{class:'stack'},a.el,meal.el,lots.length?field('Take it from',sel):h('p',{class:'note'},'None at home, so only the diary changes.')),foot:main};
 }
 function stockForm(s,f,ctx){
   const last=Object.values(P.st().lots).filter(l=>l.foodId===f.id).sort((a,b)=>b.at-a.at)[0];
@@ -151,14 +151,14 @@ function listForm(s,f,ctx){
   const a=amount({food:f,units:P.unitsFor(f,{stock:true}),q:1,u:'pack',result:q=>q===null?'Enter an amount.':stockText(f)});
   const aisle=P.aislePick(Depts.of(f.aisle,f.name,f.de));
   return{el:h('div',{class:'stack'},a.el,field('Department',aisle)),
-    foot:btn('Put on the list',()=>{
+    foot:btn('Put on the shopping list',()=>{
       const g=a.get();if(!g)return s.error('Enter an amount above 0.');
       if(run({t:'shop.add',items:[{name:f.name,foodId:f.id,q:g.q,u:g.u,aisle:aisle.value,need:[],src:'me'}]},{say:'Added to the shopping list',sheet:s}))finish(ctx);
     },'main')};
 }
 function recipeForm(s,f,ctx){
   const a=amount({food:f,q:100,u:f.per});
-  return{el:a.el,foot:btn('Add to recipe',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');closeAll();ctx.recipe(f,g.q,g.u)},'main')};
+  return{el:a.el,foot:btn('Add to the recipe',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');closeAll();ctx.recipe(f,g.q,g.u)},'main')};
 }
 
 // ---- enter or correct a food ----
@@ -208,7 +208,7 @@ function fillForm(s,{food:f,code,ctx={},title,intro,preset='',warnings=[]}){
     field('Department in the shop',aisle),
     f&&P.st().foods[f.id]&&h('div',null,btn('Delete this food',()=>{if(run({t:'food.del',foodId:f.id},{say:f.name+' deleted',sheet:s}))closeAll()},'red')),
     h('button',{type:'submit',hidden:true})));
-  s.foot(btn('Save',save,'main'));
+  s.foot(btn('Save food',save,'main'));
 }
 
 // ---- pick a food by name: saved ones and basic foods at once, the online search only on request ----

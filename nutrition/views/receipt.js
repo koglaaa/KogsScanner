@@ -69,7 +69,7 @@ function ways(){
   const file=h('input',{type:'file',accept:'application/pdf,.pdf',multiple:true,disabled:busy,'aria-label':'Choose PDF receipts',onchange:()=>{const l=[...file.files];file.value='';if(l.length)files(l)}});
   const area=h('textarea',{class:'in',rows:3,placeholder:'Paste the text here','aria-label':'Text of the receipt',autocapitalize:'off',spellcheck:'false',oninput:()=>{typed=area.value;use.disabled=!typed.trim()}});area.value=typed;
   const text=t=>{typed='';read([{text:t}])};
-  const paste=btn('Paste',async()=>{
+  const paste=btn('Paste copied list',async()=>{
     let t='';try{t=await navigator.clipboard.readText()}catch{}
     if(t.trim())text(t);else{area.focus();toast('Hold the field and choose Paste')}
   },'main',{disabled:busy});
@@ -78,12 +78,12 @@ function ways(){
   return h('div',{class:'stack ways',tabindex:'-1'},said.map(t=>warn(t)),
     h('div',{class:'cols c2'},
       h('div',{class:'stack'},
-        panel({title:'PDF from the shop'},h('div',{class:'pbody stack'},h('p',null,'From the app or your account at the shop. The file stays on this device.'),
+        panel({title:'Receipt as a PDF'},h('div',{class:'pbody stack'},h('p',null,'From the app or your account at the shop. The file stays on this device.'),
           h('div',{class:'btns'},h('label',{class:'btn main'+(busy?' off':'')},busy?(total>1?`Reading ${done} of ${total}…`:'Reading…'):'Choose PDF files',file)),h('p',{class:'note onlywide'},'You can also drop files anywhere on this page.'))),
-        panel(null,row({title:'Photo of a receipt or your groceries',lead:icon('camera'),key:'reader',
-          sub:link?'Opens your reader page in Claude. It hands the list over to this page to check.':'Needs the link to your reader page in Claude. Tap to set it.',
+        panel(null,row({title:'Take a photo of a receipt or groceries',lead:icon('camera'),key:'reader',
+          sub:link?'Opens your receipt reader in Claude. The list then comes here for you to check.':'Needs the link to your receipt reader in Claude. Tap to enter it.',
           ...(link?{href:link}:{href:'#more/reader'})}))),
-      panel({title:'Copied text'},h('div',{class:'pbody stack'},h('p',null,'From the photo reader, an e-mail, or the text your iPhone finds in a photo.'),area,h('div',{class:'btns'},use,paste)))));
+      panel({title:'Receipt as text'},h('div',{class:'pbody stack'},h('p',null,'From the photo reader, an e-mail, or the text your iPhone finds in a photo.'),area,h('div',{class:'btns'},use,paste)))));
 }
 
 // ---- the list to check ----
@@ -99,29 +99,33 @@ function facts(){
 }
 const euro=c=>c==null?'':c<0?'−'+P.eur(-c):P.eur(c);
 function itemRow(r){
-  const t=h('input',{type:'checkbox',checked:r.stock,'aria-label':`${r.name} into the pantry`,key:'rt-'+r.n,onchange:()=>{r.stock=t.checked;count()}});
+  const t=h('input',{type:'checkbox',checked:r.stock,'aria-label':`${r.name} into the pantry`,key:'rt-'+r.n,onchange:()=>{r.stock=t.checked;say();count()}});
   const vals=r.food?[r.food.name!==r.name&&r.food.name,P.track()!=='none'&&r.food.n.kcal!=null&&`${P.nval('kcal',r.food.n.kcal)} kcal/100 ${r.food.per}`].filter(Boolean).join(', '):'';
+  // what will happen to a row that was ticked or unticked by hand; same line, so nothing moves
+  const why=r.group!=='no'?'':Receipt.isDeposit(r.printed||r.name)?'deposit':Receipt.isFood(r.printed||r.name)?'':'not food',info=h('small');
+  const say=()=>{info.textContent=[P.qty(r.q,r.u),r.group==='no'?r.stock?'into the '+P.LOC[r.loc].toLowerCase():why:!r.stock&&'not added',
+    r.date.d&&(r.date.kind==='use_by'?'use by ':'best before ')+P.dshort(r.date.d),r.std&&'standard item'].filter(Boolean).join(', ')};say();
   return h('div',{class:'row'},h('label',{class:'tick'},t),h('button',{type:'button',class:'tap flush',key:'rr-'+r.n,'aria-label':'Change '+r.name,onclick:()=>itemSheet(r)},
-    h('span',{class:'rt'},h('b',null,r.name),h('small',null,[P.qty(r.q,r.u),r.date.d&&(r.date.kind==='use_by'?'use by ':'best before ')+P.dshort(r.date.d),r.std&&'standard item'].filter(Boolean).join(', ')),vals&&h('small',null,vals)),
+    h('span',{class:'rt'},h('b',null,r.name),info,vals&&h('small',null,vals)),
     r.cents!=null&&P.fig(euro(r.cents))));
 }
 let count=()=>{};
 function review(){
   const f=facts(),buy=isBuy();
-  const main=btn('',save,'main',{key:'save'}),groups=[['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['no',buy?'Only spending':'Left out']];
+  const main=btn('',save,'main',{key:'save'}),groups=[['fridge','Goes into the fridge'],['freezer','Goes into the freezer'],['pantry','Goes into the cupboard'],['no','Not added to the pantry']];
   count=()=>{const n=cur.rows.filter(r=>r.stock).length;
-    main.textContent=cur.again?'Add anyway':n?`Add ${n} ${P.plural(n,'item')} to the pantry`:buy?'Save the spending':'Nothing is ticked';main.disabled=!n&&!buy||!cur.rows.length};count();
-  const cards=groups.map(([k,t])=>[t,cur.rows.filter(r=>r.group===k)]).filter(x=>x[1].length).map(([t,l])=>panel({title:t},l.map(itemRow)));
+    main.textContent=cur.again?'Add it a second time':n?`Add ${n} ${P.plural(n,'item')} to the pantry`:buy?'Save only what I spent':'Nothing is ticked';main.disabled=!n&&!buy||!cur.rows.length};count();
+  const cards=groups.map(([k,t])=>[t,cur.rows.filter(r=>r.group===k)]).filter(x=>x[1].length).map(([t,l])=>panel({title:t},l[0].group==='no'&&h('p',{class:'pbody note'},(buy?'Counted in what you spent, nothing else. ':'')+'Tick an item if it should go into the pantry after all.'),l.map(itemRow)));
   return h('div',{class:'stack review',tabindex:'-1'},said.map(t=>warn(t)),
     h('div',{class:'cols c12'},
       h('div',{class:'stack'},
         cur.again&&warn('This receipt is already in the app. Adding it again counts everything twice.'),
-        panel(null,row({title:f.title,sub:f.sub,fig:f.fig,...(buy&&{onclick:headSheet,key:'rhead',label:'Change shop and date'})})),
-        cur.lines.length>0&&panel({title:'Could not be read'},cur.lines.map((l,i)=>h('div',{class:'row'},h('div',{class:'still'},h('span',{class:'raw'},lineText(l))),
-          h('button',{type:'button',class:'txt',key:'ln-'+i,'aria-label':'Add by hand: '+lineText(l),onclick:()=>byHand(l)},'Add by hand')))),
-        buy&&h('p',{class:'note inset'},'Ticked items go into the pantry. All of them count as spending.')),
+        panel(null,row({title:f.title,sub:f.sub,fig:f.fig,...(buy&&{onclick:headSheet,key:'rhead',label:'Change shop and day'})})),
+        cur.lines.length>0&&panel({title:'Lines that could not be read'},cur.lines.map((l,i)=>h('div',{class:'row'},h('div',{class:'still'},h('span',{class:'raw'},lineText(l))),
+          h('button',{type:'button',class:'txt',key:'ln-'+i,'aria-label':'Add as an item: '+lineText(l),onclick:()=>byHand(l)},'Add as an item')))),
+        buy&&h('p',{class:'note inset'},'Ticked items go into the pantry. Every item counts in what you spent, ticked or not.')),
       h('div',{class:'stack'},h('div',{class:cards.length>1?'cols c2 stack2':'stack'},cards),h('div',{class:'btns'},btn('Add a missing item',()=>byHand(null))),
-        h('div',{class:'savebar'},main))));
+        buy&&h('p',{class:'note inset'},`Also saves ${P.eur(Math.abs(sumOf()))} as spent${cur.store?' at '+cur.store:''}.`),h('div',{class:'savebar'},main))));
 }
 const lineText=l=>l.replace(/^[^:]*:\s*/,''); // the part after “Line not read:”
 function headSheet(){
@@ -130,7 +134,7 @@ function headSheet(){
   const shop=input({value:cur.store,autocapitalize:'words',maxlength:60}),d=input({type:'date',value:cur.d});
   const quick=names.length>1&&choice({label:'Shops so far',hide:true,options:names.map(x=>[x,x]),value:cur.store,onchange:v=>{shop.value=v}});
   s.body(h('div',{class:'stack'},field('Shop',shop),quick&&quick.el,field('Day',d)));
-  s.foot(btn('Save',()=>{if(!d.value)return s.error('Choose the day.');cur.store=shop.value.trim();cur.d=d.value;cur.noDate=false;s.close();App.redraw()},'main'));
+  s.foot(btn('Save shop and day',()=>{if(!d.value)return s.error('Choose the day.');cur.store=shop.value.trim();cur.d=d.value;cur.noDate=false;s.close();App.redraw()},'main'));
 }
 function byHand(line){
   const t=line?lineText(line):'',m=t.match(/(\d+)[.,](\d\d)\s*[A-D*]?$/);
@@ -150,13 +154,13 @@ function itemSheet(r,fresh){
   let a=make(r.q,r.u);const abox=h('div',null,a.el);
   const price=P.numIn(r.cents==null?null:r.cents/100,'€',{'aria-label':'Price in euros',inputmode:r.cents<0?'text':'decimal'});
   const loc=P.place(r.loc),date=P.dateForm(r.date),fbox=h('div',{class:'rows sep'});
-  const drawFood=()=>fbox.replaceChildren(row({title:f?f.name:'Link a food for its values',sub:f?[P.foodSub(f),f.n.kcal!=null&&`${P.nval('kcal',f.n.kcal)} kcal/100 ${f.per}`].filter(Boolean).join(', '):'Saved foods, search or scan. It is remembered for the next receipt.',lead:icon(f?'check':'search'),
+  const drawFood=()=>fbox.replaceChildren(row({title:f?f.name:'Add nutrition values',sub:f?[P.foodSub(f),f.n.kcal!=null&&`${P.nval('kcal',f.n.kcal)} kcal/100 ${f.per}`].filter(Boolean).join(', '):'Choose the matching food once. The next receipt knows it.',lead:icon(f?'check':'search'),
     onclick:()=>Food.pickFood(`Which food is “${name.value.trim()||r.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get(),z=sized(g?{...r,...g}:r,f);a=make(z.q,z.u);abox.replaceChildren(a.el);drawFood()})}));
   drawFood();
   const buy=isBuy();
   s.body(h('div',{class:'stack'},field('Name',name),abox,buy&&field('Price',price,'for all of it'),loc.el,fbox,date.el,
-    !fresh&&h('div',{class:'btns'},btn('Remove this item',()=>{cur.rows=cur.rows.filter(x=>x!==r);s.close();App.redraw()},'red'))));
-  s.foot(btn(fresh?'Add':'Save',()=>{
+    !fresh&&h('div',{class:'btns'},btn('Remove from this receipt',()=>{cur.rows=cur.rows.filter(x=>x!==r);s.close();App.redraw()},'red'))));
+  s.foot(btn(fresh?'Add item':'Save changes',()=>{
     const g=a.get(),nm=name.value.trim(),t=price.input.value.trim(),neg=/^[-−–]/.test(t),v=t?KN.parseNum(t.replace(/^[-−–]\s*/,'')):null;
     if(!nm){name.focus();return s.error('Enter a name.')}
     if(!g){a.input.focus();return s.error('Enter an amount above 0.')}
@@ -189,7 +193,7 @@ Views.receipt={
   render(){
     const back=h('a',{class:'ib',href:'#pantry','aria-label':'Back to the pantry'},icon('left')),t=cur?(isBuy()?'Check the receipt':'Check the list'):'Add a receipt';
     return{title:t,plain:true,head:[back,h('h1',null,t,cur&&total>1&&h('small',{class:'soft'},` ${done} of ${total}`))],
-      actions:cur?[txt(queue.length?'Skip':'Discard',discard,{key:'discard'})]:[],body:cur?review():ways()};
+      actions:cur?[txt(queue.length?'Skip receipt':'Discard',discard,{key:'discard'})]:[],body:cur?review():ways()};
   },
   enter(handed){
     // the photo reader can hand its list over in the address; it is taken out of there at once, and nothing is saved before the check

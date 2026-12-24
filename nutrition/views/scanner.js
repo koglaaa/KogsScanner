@@ -19,7 +19,7 @@ function build(){
       :h('p',{class:'soft'},'Scanned products are listed here, so the next time takes one tap.')}});
   const label=ctx.label&&P.panel(null,P.row({title:ctx.label,after:P.txt('Cancel',()=>go(back))}));
   els={find,root:h('div',{class:'cols c2'},h('div',{class:'stack'},label,box,msg),
-    h('section',{class:'panel'},h('div',{class:'phead'},h('h2',null,'Or type it')),h('div',{class:'pbody stack finder'},find.form,find.out)))};
+    h('section',{class:'panel'},h('div',{class:'phead'},h('h2',null,'Or search by number or name')),h('div',{class:'pbody stack finder'},find.form,find.out)))};
 }
 Views.scan={
   render(){build();return{title:'Scan',body:els.root}},

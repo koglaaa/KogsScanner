@@ -162,6 +162,10 @@ test('broken or hostile KN1 is rejected or stays plain text', () => {
 
 test('food or not, and where it goes', () => {
   assert.deepEqual(['Sackerl', 'Einwegpfand', 'Gutschein', 'Blumenkohl', 'Milch'].map(Receipt.isFood), [false, false, false, true, true]);
+  // a household word inside a food name does not count, at either end of the compound
+  for (const n of ['Sonnenblumenbrot', 'SONNENBLUMENÖL 1L', 'Sonnenblumenkerne', 'Blumenhonig', 'Eierschwammerl', 'Serviettenknödel', 'Bauernpfandl', 'Katzenzungen']) assert.ok(Receipt.isFood(n), n);
+  for (const n of ['Blumenstrauß', 'Schnittblumen Mix', 'Sonnenblumen', 'Milch PfandFl.1', 'Putzschwamm', 'Servietten 3lg', 'Hundefutter']) assert.ok(!Receipt.isFood(n), n);
+  assert.deepEqual(['Milch PfandFl.1', 'Bauernpfandl'].map(Receipt.isDeposit), [true, false]);
   assert.deepEqual(['TK Spinat', 'Joghurt', 'Eiernudeln', 'H-Milch', 'Mehl'].map(Receipt.guessLoc), ['freezer', 'fridge', 'pantry', 'pantry', 'pantry']);
 });
 

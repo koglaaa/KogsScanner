@@ -1,8 +1,8 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),D=require('../departments.js'),S=require('../samples.js'),KN=require('../core.js');
 const WANT={
-  'Fruit & vegetables':['Äpfel','Bio Bananen','Cherrytomaten','Zwiebeln gelb','Paprika rot','Red pepper','Kartoffeln','Champignons','Knoblauch','Fresh spinach','Salat','Lemon','Sweet potato','Orangen','Karotten','Butternut Kürbis'],
-  'Bread & bakery':['Vollkornbrot','Semmeln','Toast','High protein Wraps','Baguette'],
+  'Fruit & vegetables':['Äpfel','Karfiol','Eierschwammerl','Bio Bananen','Cherrytomaten','Zwiebeln gelb','Paprika rot','Red pepper','Kartoffeln','Champignons','Knoblauch','Fresh spinach','Salat','Lemon','Sweet potato','Orangen','Karotten','Butternut Kürbis'],
+  'Bread & bakery':['Vollkornbrot','Sonnenblumenbrot','Milchbrot','Semmeln','Toast','High protein Wraps','Baguette'],
   'Dairy & eggs':['Milch','2 l Vollmilch','Skyr','Magertopfen','Eier','Freilandeier 10 Stk','Butter','Creme à la Cuisine 7%','Hüttenkäse','Grana Padano','Mozzarella Light','Joghurt','Schlagobers','Eggs'],
   'Meat & sausage':['Hühnerfilet','Faschiertes','Speckwürfel mager','Schinken','Chicken breast','Extrawurst','Rindsteak','Putenschnitzel'],
   'Fish':['Lachsfilet','Räucherlachs','Garnelen','Salmon','Forelle'],
