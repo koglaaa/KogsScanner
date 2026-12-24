@@ -1,0 +1,69 @@
+// The one place that touches the saved document. Every commit reads it fresh, applies one operation and writes once.
+(function(){'use strict';
+const KEY='kogsnutrition-v1';
+const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','hints','tomb'];
+const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},done:[]});
+const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+const listeners=new Set();
+let state=empty(), undo=null, problem=null, memory=null; // memory: the text itself when the browser gives no storage
+
+function readRaw(){
+  if(memory!==null)return memory||null;
+  try{return localStorage.getItem(KEY)}catch{memory='';problem='blocked';return null}
+}
+function parse(raw){
+  if(!raw)return empty();
+  let s;try{s=JSON.parse(raw)}catch{return null}
+  if(!isObj(s)||s.v!==1)return null;
+  const out={...empty(),...s};
+  for(const k of PARTS)if(!isObj(out[k]))return null;
+  if(!Array.isArray(out.done))out.done=[];
+  if(!Number.isFinite(out.rev))out.rev=0;
+  return out;
+}
+function load(){
+  const raw=readRaw(),s=parse(raw);
+  if(s)return s;
+  // Unreadable: keep the text under another key and start empty, so nothing is overwritten.
+  try{localStorage.setItem(KEY+'-broken-'+Date.now(),raw);localStorage.removeItem(KEY);problem='broken'}
+  catch{memory='';problem='brokenstuck'} // no room for a copy: leave the original where it is and work in memory
+  return empty();
+}
+function write(next){
+  const text=JSON.stringify(next);
+  if(memory!==null){memory=text;return}
+  try{localStorage.setItem(KEY,text)}
+  catch(e){const x=new Error('full');x.code='full';throw x}
+}
+function emit(){for(const f of listeners)f(state)}
+function put(prev,next,undoable){
+  if(!(next.rev>prev.rev))next={...next,rev:prev.rev+1};
+  write(next);state=next;undo=undoable?{state:prev,rev:next.rev}:null;emit();
+}
+
+const Store={
+  get state(){return state},
+  get problem(){return problem},
+  clearProblem(){problem=null},
+  init(){state=load();return state},
+  on(f){listeners.add(f);return()=>listeners.delete(f)},
+  // One operation, or a list of them that is saved (and undone) as one step. A function in the list
+  // gets the result of the first operation and returns the next one. Returns the result of the first.
+  commit(ops){
+    const prev=load(),now=Date.now();let next=prev,first;
+    for(const o of [ops].flat()){const op=typeof o==='function'?o(first):o,r=KN.apply(next,op,now);next=r.state;first??=r.result}
+    if(next===prev){state=prev;return first}
+    put(prev,next,true);return first;
+  },
+  canUndo(){return !!undo&&undo.rev===state.rev},
+  undo(){
+    const cur=load();
+    if(!undo||undo.rev!==cur.rev){undo=null;state=cur;emit();return false}
+    put(cur,{...undo.state,rev:cur.rev+1},false);return true;
+  },
+  replace(next){const prev=load();put(prev,next,true)}, // import of a backup
+  wipe(){put(load(),empty(),false)},
+};
+addEventListener('storage',e=>{if(e.key===KEY||e.key===null){state=load();emit()}});
+window.Store=Store;
+})();

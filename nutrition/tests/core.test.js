@@ -1,0 +1,359 @@
+process.env.TZ = 'Europe/Vienna';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const KN = require('../core.js');
+
+const NOW = new Date(2026, 2, 10, 12).getTime();
+const TODAY = '2026-03-10';
+const empty = () => ({ v: 1, rev: 0, foods: {}, diary: {}, lots: {}, moves: {}, recipes: {}, shop: {}, buys: {}, profile: {}, hints: {}, tomb: {}, done: [] });
+const N = o => ({ kcal: null, fat: null, sat: null, carb: null, sugar: null, fibre: null, protein: null, salt: null, ...o });
+
+let serial = 0;
+const run = (state, t, fields, now = NOW + serial) => KN.apply(state, { id: `op${++serial}`, t, ...fields }, now);
+const step = (box, t, fields, now) => { const r = run(box.s, t, fields, now); box.s = r.state; return r.result; };
+const box = () => ({ s: empty() });
+const code = c => e => e instanceof KN.KNError && e.code === c;
+const addFood = (b, fields) => step(b, 'food.save', { food: { name: 'Food', per: 'g', n: N(), ...fields } }).id;
+const addLot = (b, foodId, q, u = 'g', date) => step(b, 'lot.add', { foodId, q, u, loc: 'pantry', date }).id;
+const eat = (b, fields) => step(b, 'diary.add', { d: TODAY, meal: 'lunch', u: 'g', ...fields }).id;
+
+test('150 g of 12/20/5 per 100 g; unknown stays null', () => {
+  const food = { per: 'g', n: N({ protein: 12, carb: 20, fat: 5 }) };
+  const n = KN.nutrients(food, 150, 'g');
+  assert.deepEqual([n.protein, n.carb, n.fat], [18, 30, 7.5]);
+  assert.equal(n.kcal, null);
+  assert.equal(KN.nutrients(food, 150, 'ml').protein, null);
+});
+
+test('sumN counts known values only', () => {
+  const s = KN.sumN([N({ protein: 3 }), N()]);
+  assert.deepEqual(s.protein, { v: 3, known: 1, total: 2 });
+  assert.deepEqual(s.kcal, { v: null, known: 0, total: 2 });
+  assert.equal(KN.sumN([N({ fat: 0 })]).fat.v, 0);
+});
+
+test('numbers, quantities and German units', () => {
+  assert.equal(KN.parseNum('1,5'), 1.5);
+  assert.equal(KN.parseNum('1/2'), 0.5);
+  assert.equal(KN.parseNum('1/0'), null);
+  assert.equal(KN.parseNum('abc'), null);
+  assert.equal(KN.parseNum('1.000,5'), null);
+  assert.equal(KN.fmt(1.5), '1.5');
+  assert.equal(KN.fmt(2.0000001), '2');
+  assert.deepEqual(KN.parseQty('6 x 1,5 l'), { q: 9000, u: 'ml' });
+  assert.deepEqual(KN.parseQty('250ml'), { q: 250, u: 'ml' });
+  assert.deepEqual(KN.parseQty('500 g ℮'), { q: 500, u: 'g' });
+  assert.deepEqual(KN.parseQty('10 Stk'), { q: 10, u: 'pc' });
+  assert.equal(KN.parseQty('a lot'), null);
+  assert.deepEqual(KN.toBase(null, 2, 'EL'), { q: 30, u: 'ml' });
+  assert.deepEqual(KN.toBase({ pack: { q: 6, u: 'pc' }, piece: { q: 60, u: 'g' } }, 1, 'pack'), { q: 360, u: 'g' });
+  assert.equal(KN.toBase({}, 1, 'pc'), null);
+});
+
+test('editing a food later leaves old diary entries alone', () => {
+  const b = box();
+  const f = addFood(b, { n: N({ protein: 10 }) });
+  const e = eat(b, { foodId: f, q: 100 });
+  step(b, 'food.save', { food: { ...b.s.foods[f], n: N({ protein: 99 }) } });
+  assert.equal(b.s.diary[e].n.protein, 10);
+  step(b, 'diary.edit', { entryId: e, q: 200 });
+  assert.equal(b.s.diary[e].n.protein, 20);
+});
+
+test('empty day is not logged; generic food is copied on first use; quick entry', () => {
+  const b = box();
+  assert.equal(KN.day(b.s, TODAY).logged, false);
+  eat(b, { foodId: 'usda:09040', q: 100 });
+  assert.equal(b.s.foods['usda:09040'].name, 'Banana');
+  step(b, 'diary.add', { d: TODAY, meal: 'snack', name: 'Cake', n: { kcal: 300 } });
+  const d = KN.day(b.s, TODAY);
+  assert.equal(d.logged, true);
+  assert.deepEqual(d.sum.protein, { v: 1.09, known: 1, total: 2 });
+});
+
+test('apply never mutates, and the same op id twice changes nothing', () => {
+  const s = empty();
+  const frozen = JSON.stringify(s);
+  const op = { id: 'x', t: 'food.save', food: { name: 'A', n: N() } };
+  const once = KN.apply(s, op, NOW);
+  assert.equal(JSON.stringify(s), frozen);
+  const twice = KN.apply(once.state, op, NOW + 1);
+  assert.equal(twice.state, once.state);
+  assert.deepEqual(twice.result, { repeat: true });
+  assert.throws(() => run(s, 'nope', {}), code('bad_input'));
+});
+
+test('floating point leaves no crumbs, last portion cannot be eaten twice', () => {
+  const b = box();
+  const f = addFood(b);
+  const lot = addLot(b, f, 0.3);
+  eat(b, { foodId: f, lotId: lot, q: 0.1 });
+  eat(b, { foodId: f, lotId: lot, q: 0.2 });
+  assert.equal(KN.lotQty(b.s, lot), 0);
+  assert.throws(() => eat(b, { foodId: f, lotId: lot, q: 0.1 }), code('not_enough'));
+  const two = addLot(b, f, 0.1);
+  step(b, 'lot.set', { lotId: two, q: 0.3 });
+  eat(b, { foodId: f, lotId: two, q: 0.3 });
+  assert.equal(KN.stock(b.s, TODAY).length, 0);
+  assert.throws(() => step(b, 'food.fav', { foodId: 'nope', fav: true }), code('missing'));
+});
+
+test('first expiring first; passed use-by is never picked', () => {
+  const b = box();
+  const f = addFood(b);
+  const later = addLot(b, f, 100, 'g', { kind: 'best_before', d: '2026-04-01' });
+  const soon = addLot(b, f, 100, 'g', { kind: 'use_by', d: '2026-03-12' });
+  const gone = addLot(b, f, 100, 'g', { kind: 'use_by', d: '2026-03-09' });
+  const old = addLot(b, f, 50, 'g', { kind: 'best_before', d: '2026-03-01' });
+  assert.deepEqual(KN.stock(b.s, TODAY).map(s => s.state), ['check', 'blocked', 'soon', 'ok']);
+  assert.deepEqual(KN.pickLots(b.s, f, 170, 'g', TODAY), [{ lotId: old, q: 50, u: 'g' }, { lotId: soon, q: 100, u: 'g' }, { lotId: later, q: 20, u: 'g' }]);
+  assert.equal(KN.available(b.s, { foodId: f }, TODAY).q, 250);
+  assert.throws(() => eat(b, { foodId: f, lotId: gone, q: 1 }), code('expired'));
+  assert.throws(() => step(b, 'food.del', { foodId: f }), code('in_use'));
+});
+
+const cookSetup = () => {
+  const b = box();
+  const a = addFood(b, { name: 'A', n: N({ protein: 10 }) });
+  const c = addFood(b, { name: 'C', n: N({ protein: 5 }) });
+  const la = addLot(b, a, 1000), lc = addLot(b, c, 1000);
+  const r = step(b, 'recipe.save', { recipe: { name: 'Stew', serves: 2, ing: [{ n: 'A', q: 300, u: 'g', foodId: a }] } }).id;
+  return { b, a, c, la, lc, r };
+};
+
+test('recipe scales 2 to 4 servings while 3 portions are really cooked', () => {
+  const { b, a, la, r } = cookSetup();
+  const scaled = KN.scale(b.s.recipes[r], 4);
+  assert.equal(scaled.ing[0].q, 600);
+  assert.equal(b.s.recipes[r].ing[0].q, 300);
+  const { id } = step(b, 'recipe.cook', { recipeId: r, portions: 3, uses: [{ name: 'A', foodId: a, lotId: la, q: 600, u: 'g' }], loc: 'fridge' });
+  assert.equal(KN.lotQty(b.s, id), 3);
+  assert.equal(b.s.lots[id].n.protein, 20);
+  assert.equal(KN.lotQty(b.s, la), 400);
+});
+
+test('batch 600 g at 10 plus 400 g at 5, 4 portions, then eating, editing, deleting', () => {
+  const { b, a, c, la, lc, r } = cookSetup();
+  const res = step(b, 'recipe.cook', {
+    recipeId: r, portions: 4, loc: 'fridge', eat: { portions: 1, d: TODAY, meal: 'dinner' },
+    uses: [{ name: 'A', foodId: a, lotId: la, q: 600, u: 'g' }, { name: 'C', foodId: c, lotId: lc, q: 0.4, u: 'kg' }]
+  });
+  assert.equal(b.s.lots[res.id].n.protein, 20);
+  assert.equal(b.s.lots[res.id].n.kcal, null);
+  assert.equal(KN.lotQty(b.s, res.id), 3);
+  assert.equal(b.s.diary[res.entryId].n.protein, 20);
+  assert.equal(KN.lotQty(b.s, lc), 600);
+
+  const e = eat(b, { lotId: res.id, q: 1, u: 'portion' });
+  assert.equal(KN.lotQty(b.s, la), 400, 'eating a portion leaves ingredients alone');
+  step(b, 'diary.edit', { entryId: e, q: 2 });
+  assert.equal(KN.lotQty(b.s, res.id), 1);
+  assert.throws(() => step(b, 'diary.edit', { entryId: e, q: 4 }), code('not_enough'));
+  step(b, 'diary.edit', { entryId: e, q: 0.5 });
+  assert.equal(KN.lotQty(b.s, res.id), 2.5);
+  step(b, 'diary.del', { entryId: e });
+  assert.equal(KN.lotQty(b.s, res.id), 3);
+  assert.equal(KN.week(b.s, KN.monday(TODAY)).cooked, 1);
+});
+
+test('an ingredient without a value makes the batch nutrient unknown, with partial kept', () => {
+  const { b, a, la, r } = cookSetup();
+  const { id } = step(b, 'recipe.cook', { recipeId: r, portions: 2, uses: [{ name: 'A', foodId: a, lotId: la, q: 200, u: 'g' }, { name: 'salt', q: null, u: null }] });
+  assert.equal(b.s.lots[id].n.protein, null);
+  assert.deepEqual(b.s.lots[id].partial.protein, { v: 10, known: 1, total: 2 });
+});
+
+test('750 g needed with 250 g in stock is 500 g short; checking moves no stock; partial purchase', () => {
+  const b = box();
+  const f = addFood(b, { name: 'Rice' });
+  addLot(b, f, 250);
+  const recipe = { name: 'R', serves: 1, ing: [{ n: 'rice', q: 750, u: 'g', foodId: null }] };
+  const [row] = KN.missing(b.s, recipe, 1, TODAY);
+  assert.deepEqual(row.short, { q: 500, u: 'g' });
+  assert.equal(row.status, 'part');
+  assert.equal(KN.missing(b.s, { serves: 1, ing: [{ n: 'Rice', q: 1, u: 'pc' }] }, 1, TODAY)[0].status, 'unknown');
+
+  const [item] = step(b, 'shop.add', { items: [{ name: 'Rice', foodId: f, q: 500, u: 'g', aisle: 'Dry' }] }).ids;
+  assert.deepEqual(step(b, 'shop.add', { items: [{ name: 'rice', q: 0.5, u: 'kg' }] }).ids, [item]);
+  assert.equal(b.s.shop[item].q, 1000);
+  assert.equal(KN.shopText(b.s), 'Dry\n- Rice 1000 g');
+  const moves = Object.keys(b.s.moves).length;
+  step(b, 'shop.check', { itemId: item, checked: true });
+  assert.equal(Object.keys(b.s.moves).length, moves);
+
+  step(b, 'shop.buy', { itemId: item, q: 400, u: 'g', cents: 129, d: TODAY, stock: { loc: 'pantry' } });
+  assert.deepEqual([b.s.shop[item].q, b.s.shop[item].bought, b.s.shop[item].checked], [600, false, false]);
+  assert.equal(KN.available(b.s, { foodId: f }, TODAY).q, 650);
+  step(b, 'shop.buy', { itemId: item, q: 1, u: 'kg', d: TODAY });
+  assert.equal(b.s.shop[item].bought, true);
+  const w = KN.week(b.s, KN.monday(TODAY));
+  assert.deepEqual([w.spentCents, w.buysWithoutPrice], [129, 1]);
+  assert.throws(() => step(b, 'shop.buy', { name: 'x', q: 1, u: 'pc', cents: 1.5, d: TODAY }), code('bad_input'));
+  step(b, 'shop.clear', {});
+  assert.equal(b.s.shop[item], undefined);
+  assert.ok(b.s.tomb[item]);
+});
+
+test('barcodes', () => {
+  assert.equal(KN.checkCode('4006381333931').ok, true);
+  assert.equal(KN.checkCode('4006381333932').ok, false);
+  assert.equal(KN.checkCode('96385074').kind, 'EAN8');
+  const upc = KN.checkCode('036000291452');
+  assert.deepEqual([upc.ok, upc.code, upc.kind, upc.internal], [true, '036000291452', 'UPCA', false]);
+  assert.equal(KN.sameCode('036000291452', '0036000291452'), true);
+  assert.equal(KN.gtin14('036000291452'), '00036000291452');
+  assert.equal(KN.checkCode('2012345000001').internal || !KN.checkCode('2012345000001').ok, true);
+  assert.equal(KN.checkCode('2000000000008').internal, true);
+  assert.equal(KN.checkCode('12ab').ok, false);
+});
+
+test('local dates across DST and year end', () => {
+  assert.equal(KN.addDays('2026-03-28', 1), '2026-03-29');
+  assert.equal(KN.addDays('2026-03-29', 1), '2026-03-30');
+  assert.equal(KN.addDays('2026-10-25', 1), '2026-10-26');
+  assert.equal(KN.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(KN.monday('2027-01-01'), '2026-12-28');
+  assert.equal(KN.monday('2026-03-29'), '2026-03-23');
+  assert.equal(KN.ymd(new Date(2026, 0, 1, 0, 30)), '2026-01-01');
+  assert.equal(KN.days(empty(), '2026-03-27', '2026-03-31').length, 5);
+});
+
+test('search: own first, German names, umlauts', () => {
+  const b = box();
+  addFood(b, { name: 'My apple pie' });
+  assert.equal(KN.searchLocal(b.s, 'apple', 5)[0].name, 'My apple pie');
+  assert.equal(KN.searchLocal(b.s, 'Apfel', 5)[0].name, 'Apple');
+  assert.equal(KN.searchLocal(b.s, 'rapsoel', 5)[0].name, 'Rapeseed oil');
+  assert.ok(KN.genericFoods().length > 100);
+});
+
+test('suggest excludes avoided words and allergens, notes unknown ones', () => {
+  const b = box();
+  const milk = addFood(b, { name: 'Drink', allergens: ['milk'] });
+  step(b, 'recipe.save', { recipe: { name: 'Shake', ing: [{ n: 'Drink', q: 1, u: 'ml', foodId: milk }] } });
+  step(b, 'recipe.save', { recipe: { name: 'Risotto', ing: [{ n: 'Reis', q: 1, u: 'g' }] } });
+  step(b, 'profile.save', { profile: { avoid: ['Milch', 'Ei'] } });
+  const list = KN.suggest(b.s, TODAY);
+  assert.deepEqual(list.map(x => x.recipe.name), ['Risotto']);
+  assert.match(list[0].note, /Reis/);
+});
+
+test('hints: at most 4, dismissable', () => {
+  const b = box();
+  const f = addFood(b, { name: 'Yoghurt' });
+  addLot(b, f, 1, 'g', { kind: 'use_by', d: '2026-03-11' });
+  assert.deepEqual(KN.hints(b.s, TODAY).map(h => h.key), ['soon']);
+  step(b, 'hint.dismiss', { key: 'soon', until: '2026-03-11' });
+  assert.equal(KN.hints(b.s, TODAY).length, 0);
+  assert.ok(KN.hints(b.s, '2026-04-20').some(h => h.key === 'backup'));
+});
+
+const copy = x => JSON.parse(JSON.stringify(x));
+const file = s => copy(KN.exportData(s, NOW));
+
+test('merge: same file twice, newer wins, deletion survives', () => {
+  const b = box();
+  const f = addFood(b, { name: 'Old' });
+  const other = { s: copy(b.s) };
+  step(other, 'food.save', { food: { ...other.s.foods[f], name: 'New' } }, NOW + 5000);
+  const first = KN.mergeData(b.s, file(other.s));
+  assert.equal(first.state.foods[f].name, 'New');
+  assert.equal(first.changed, 1);
+  const again = KN.mergeData(first.state, file(other.s));
+  assert.equal(again.state, first.state);
+  assert.deepEqual([again.added, again.changed, again.removed], [0, 0, 0]);
+
+  step(other, 'food.del', { foodId: f }, NOW + 9000);
+  const gone = KN.mergeData(first.state, file(other.s));
+  assert.deepEqual([gone.state.foods[f], gone.removed], [undefined, 1]);
+  const back = KN.mergeData(gone.state, file(b.s));
+  assert.equal(back.state.foods[f], undefined, 'an old file does not bring it back');
+});
+
+test('merge rejects malformed files without touching the state', () => {
+  const b = box();
+  addFood(b);
+  const before = JSON.stringify(b.s);
+  const broken = file(b.s);
+  Object.values(broken.state.foods)[0].n.kcal = 'many';
+  const orphan = file(b.s);
+  orphan.state.moves.m = { id: 'm', lotId: 'none', q: 1, why: 'add', at: 1, up: 1 };
+  for (const bad of [null, 'nonsense', {}, { app: 'KogsNutrition', v: 1, state: {} }, broken, orphan]) {
+    assert.throws(() => KN.mergeData(b.s, bad), code('bad_input'));
+  }
+  assert.equal(JSON.stringify(b.s), before);
+});
+
+test('merge never leaves negative stock, and repeats cleanly', () => {
+  const b = box();
+  const f = addFood(b);
+  const lot = addLot(b, f, 100);
+  const other = { s: copy(b.s) };
+  eat(b, { foodId: f, lotId: lot, q: 80 });
+  eat(other, { foodId: f, lotId: lot, q: 70 });
+  const m = KN.mergeData(b.s, file(other.s));
+  assert.equal(KN.lotQty(m.state, lot), 0);
+  assert.ok(Object.values(m.state.moves).some(x => x.why === 'correct'));
+  assert.equal(KN.mergeData(m.state, file(other.s)).state, m.state);
+});
+
+test('merge: two edits of one entry count once', () => {
+  const b = box();
+  const f = addFood(b);
+  const lot = addLot(b, f, 100);
+  const e = eat(b, { foodId: f, lotId: lot, q: 10 });
+  const other = { s: copy(b.s) };
+  step(b, 'diary.edit', { entryId: e, q: 20 }, NOW + 1000);
+  step(other, 'diary.edit', { entryId: e, q: 30 }, NOW + 2000);
+  const m = KN.mergeData(b.s, file(other.s));
+  assert.equal(m.state.diary[e].q, 30);
+  assert.equal(KN.lotQty(m.state, lot), 70);
+  step(b, 'diary.del', { entryId: e }, NOW + 3000);
+  step(other, 'diary.del', { entryId: e }, NOW + 4000);
+  assert.equal(KN.lotQty(KN.mergeData(b.s, file(other.s)).state, lot), 100);
+});
+
+test('lot add, split and waste', () => {
+  const b = box();
+  const f = addFood(b, { name: 'Milk', per: 'ml', pack: { q: 1000, u: 'ml' } });
+  const lot = addLot(b, f, 2, 'pack');
+  assert.deepEqual([b.s.lots[lot].unit, KN.lotQty(b.s, lot)], ['ml', 2000]);
+  const part = step(b, 'lot.split', { lotId: lot, q: 500, loc: 'freezer' }).id;
+  assert.deepEqual([KN.lotQty(b.s, lot), KN.lotQty(b.s, part), b.s.lots[part].frozen], [1500, 500, TODAY]);
+  step(b, 'lot.set', { lotId: part, q: 0, why: 'waste' });
+  assert.equal(KN.week(b.s, KN.monday(TODAY)).wasted[0].q, 500);
+});
+
+test('recipes go to KogsKalender and back', () => {
+  const [r] = KN.recipesFromKalender({ abc: { name: 'Soup', serves: 2, steps: 'cut\ncook', ing: [{ n: 'Leek', q: '1,5', u: 'pc' }] } });
+  assert.deepEqual([r.id, r.steps, r.ing[0].q], ['abc', ['cut', 'cook'], 1.5]);
+  const b = box();
+  step(b, 'recipe.save', { recipe: r });
+  assert.deepEqual(KN.recipesFromKalender(KN.recipesToKalender(b.s))[0], r);
+  assert.throws(() => KN.recipesFromKalender('{'), code('bad_input'));
+});
+
+test('a backup of everything the operations create merges into an empty app', () => {
+  const { b, a, la, r } = cookSetup();
+  step(b, 'recipe.cook', { recipeId: r, portions: 2, eat: { portions: 1, d: TODAY, meal: 'lunch' }, uses: [{ name: 'A', foodId: a, lotId: la, q: 100, u: 'g' }] });
+  step(b, 'diary.add', { d: TODAY, meal: 'snack', name: 'Cake', n: {} });
+  step(b, 'shop.add', { items: [{ name: 'Bread' }] });
+  step(b, 'shop.buy', { name: 'Bread', q: 1, u: 'pc', d: TODAY, stock: { loc: 'pantry' } });
+  const m = KN.mergeData(empty(), file(b.s));
+  assert.deepEqual(m.state.lots, file(b.s).state.lots);
+  assert.equal(KN.lotQty(m.state, la), 900);
+});
+
+test('recipes leave in the form KogsKalender keeps: steps as text, pieces as pcs', () => {
+  const b = box();
+  step(b, 'recipe.save', { recipe: { name: 'Omelette', serves: 1, steps: ['Beat', 'Fry'], ing: [{ n: 'Egg', q: 2, u: 'pcs' }] } });
+  const [r] = Object.values(KN.recipesToKalender(b.s));
+  assert.equal(r.steps, 'Beat\nFry');
+  assert.equal(r.ing[0].u, 'pcs');
+});
+
+test('brand tags from the search become readable names; pieces have the USDA weight', () => {
+  assert.equal(KN.fromOff({ code: '9010437055598', product_name: 'Topfen', brands: ['xx:ja-naturlich', 'xx:topfen'] }, 1).food.brand, 'Ja naturlich');
+  const egg = KN.genericFoods().find(f => f.name === 'Egg');
+  assert.equal(KN.toBase(egg, 2, 'pc').q, 100);
+});

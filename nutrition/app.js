@@ -1,0 +1,175 @@
+// Shell: DOM helper, router, sheets, toast, and the one way to run an operation.
+(function(){'use strict';
+const $=id=>document.getElementById(id);
+const SVG='http://www.w3.org/2000/svg';
+
+function h(tag,props,...kids){
+  const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(props||{})){
+    if(v==null||v===false)continue;
+    if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+    else if(k==='value')e.value=v;
+    else if(k==='checked')e.checked=!!v;
+    else if(k==='text')e.textContent=v;
+    else e.setAttribute(k==='key'?'data-k':k,v===true?'':v);
+  }
+  e.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''));
+  return e;
+}
+function icon(name){
+  const s=document.createElementNS(SVG,'svg'),u=document.createElementNS(SVG,'use');
+  s.setAttribute('class','ico');s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+name);s.append(u);return s;
+}
+const uid=()=>{const b=crypto.getRandomValues(new Uint8Array(9));return Date.now().toString(36)+Array.from(b,x=>(x%36).toString(36)).join('')};
+
+// ---- sheets: modal panels that sit above the page, so opening one never moves the page ----
+const stack=[];
+function shield(){
+  const top=stack.at(-1);
+  $('shell').inert=!!top;document.body.classList.toggle('sheeton',!!top);
+  document.querySelectorAll('.full').forEach(f=>f.inert=!!top);
+  stack.forEach(s=>s.back.inert=s!==top);
+}
+function sheet({title,sub,body,foot,tall,onclose,focus}){
+  const from=document.activeElement,fromKey=from?.dataset?.k;
+  const h2=h('h2',{tabindex:'-1',id:'sh'+uid()}),sbody=h('div',{class:'sbody'}),sfoot=h('div',{class:'sfoot'});
+  const box=h('div',{class:'sheet'+(tall?' tall':''),role:'dialog','aria-modal':'true','aria-labelledby':h2.id},
+    h('div',{class:'shead'},h2,h('button',{type:'button',class:'ib','aria-label':'Close',onclick:()=>s.close()},icon('close'))),sbody,sfoot);
+  const back=h('div',{class:'back'},box);
+  let downOnBack=false;
+  // the page behind stays where it is
+  for(const t of ['wheel','touchmove'])back.addEventListener(t,e=>{if(!sbody.contains(e.target)||sbody.scrollHeight<=sbody.clientHeight)e.preventDefault()},{passive:false});
+  back.addEventListener('pointerdown',e=>downOnBack=e.target===back);
+  back.addEventListener('click',e=>{if(e.target===back&&downOnBack)s.close()});
+  back.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){e.stopPropagation();s.close()}
+    if(e.key==='Tab'){
+      const f=[...box.querySelectorAll('button,input,select,textarea,a[href],summary')].filter(x=>!x.disabled&&x.getClientRects().length);
+      if(!f.length)return;
+      const a=document.activeElement;
+      if(e.shiftKey&&(a===f[0]||a===h2)){e.preventDefault();f.at(-1).focus()}
+      else if(!e.shiftKey&&a===f.at(-1)){e.preventDefault();f[0].focus()}
+    }
+  });
+  // new content must not drop the keyboard focus out of the sheet
+  const hold=()=>{if(back.isConnected&&stack.at(-1)===s&&!box.contains(document.activeElement))h2.focus({preventScroll:true})};
+  const s={back,box,open:true,
+    tall(on){box.classList.toggle('tall',on)},
+    title(t,sb){h2.replaceChildren(t);if(sb)h2.append(h('small',null,sb))},
+    body(...n){sbody.replaceChildren(...n.flat(9).filter(Boolean));sbody.scrollTop=0;hold()},
+    foot(...n){const k=n.flat(9).filter(Boolean);sfoot.replaceChildren(...k);sfoot.hidden=!k.length;hold()},
+    error(t){let e=sfoot.querySelector('.err');if(!e){e=h('p',{class:'err',role:'alert'});sfoot.prepend(e)}e.textContent=t||'';sfoot.hidden=false},
+    close(){
+      if(!s.open)return;s.open=false;
+      stack.splice(stack.indexOf(s),1);back.remove();shield();onclose?.();
+      if(!stack.length||from?.isConnected){
+        const t=from?.isConnected?from:fromKey?document.querySelector(`[data-k="${CSS.escape(fromKey)}"]`):null;
+        (t||$('main')).focus({preventScroll:true});
+      }
+    }};
+  $('toast').replaceChildren(); // the person moved on; nothing may cover the new sheet
+  s.title(title,sub);s.body(body||[]);s.foot(foot||[]);
+  stack.push(s);$('sheets').append(back);shield();
+  (focus?box.querySelector(focus):h2)?.focus({preventScroll:true});
+  return s;
+}
+const closeAll=()=>{for(const s of [...stack].reverse())s.close()};
+
+// ---- toast ----
+let toastTimer=0;
+function toast(text,{undo,ms}={}){
+  clearTimeout(toastTimer);
+  const t=h('div',{class:'toast'},h('p',null,text),undo&&h('button',{type:'button',onclick:()=>{
+    if(Store.undo())toast('Undone');else toast('Something changed since, so this can no longer be undone');
+  }},'Undo'));
+  $('toast').replaceChildren(t);
+  toastTimer=setTimeout(()=>$('toast').replaceChildren(),ms||(undo?7000:4000));
+}
+
+// ---- operations ----
+const ERR={
+  not_enough:'There is not that much left.',bad_quantity:'Enter an amount above 0.',bad_unit:'This amount does not fit the food. Try grams.',
+  missing:'This entry no longer exists.',expired:'The use-by date has passed, so it cannot be used here.',in_use:'There is still some of it in the pantry. Use it up or remove it there first.',
+  bad_input:'Something is missing or not valid.',full:'The storage of this browser is full, so nothing was saved. Make a backup under More.'};
+function run(op,{say,undo=true,sheet:s}={}){
+  try{
+    const r=Store.commit([op].flat().map(o=>typeof o==='function'?r=>({id:uid(),...o(r)}):{id:uid(),...o}));
+    if(say)toast(say,{undo:undo&&Store.canUndo()});
+    return r||{};
+  }catch(e){
+    if(!e.code||!ERR[e.code])console.error(e);
+    const text=ERR[e.code]||'That did not work. Nothing was saved.';
+    if(s)s.error(text);else toast(text);
+    return null;
+  }
+}
+
+// ---- router ----
+const NAV=[['today','Today'],['pantry','Pantry'],['scan','Scan'],['cook','Cook'],['shopping','Shopping'],['week','Week'],['more','More']];
+const Views={};
+let cur=null,curHash='',view=null;
+function parseHash(){
+  const [name,...args]=location.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch{return x}});
+  return Views[name]?[name,...args]:['today'];
+}
+function nav(){
+  const on=cur==='setup'?'more':cur;
+  const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
+  $('nav').replaceChildren(h('span',{class:'brand'},'KogsNutrition'),...items);
+}
+function draw(keep){
+  const [name,...args]=parseHash();
+  const y=scrollY,k=keep&&document.activeElement?.closest('[data-k]')?.dataset.k,inMain=$('shell').contains(document.activeElement);
+  const r=view.render(...args);
+  document.title=(r.title?r.title+' – ':'')+'KogsNutrition';
+  const gear=h('a',{class:'ib gear',href:'#more','aria-label':'More',key:'gear'},icon('more'));
+  $('head').replaceChildren(...(r.head||[h('h1',null,r.title)]),...(r.actions||[]),...(name==='more'||r.plain?[]:[gear]));
+  $('main').replaceChildren(...[r.body].flat());
+  if(keep){scrollTo(0,y);if(k&&inMain)document.querySelector(`#shell [data-k="${CSS.escape(k)}"]`)?.focus({preventScroll:true})}
+}
+function route(){
+  const [name]=parseHash();
+  closeAll();
+  if(view?.leave)view.leave(name);
+  cur=name;curHash=location.hash;view=Views[name];nav();draw(false);scrollTo(0,0);
+  view.enter?.(...parseHash().slice(1));
+  if(document.activeElement===document.body||!document.activeElement)$('main').focus({preventScroll:true});
+}
+const refresh=()=>{notice();if(!view)return;if(view.update)view.update();else draw(true)};
+const go=hash=>{if(location.hash===hash)route();else location.hash=hash};
+
+function notice(){
+  const p=Store.problem,n=$('notice');
+  const text=p==='broken'?'The saved data could not be read. The damaged text was kept on this device and the app started empty. If you have a backup, import it under More.'
+    :p==='brokenstuck'?'The saved data could not be read and was left untouched. Nothing you enter now will be kept. Import a backup under More after freeing space.'
+    :p==='blocked'?'This browser does not allow saving. What you enter is lost when the page closes. Private browsing may be the reason.':'';
+  n.hidden=!text;if(n.textContent!==text)n.textContent=text;
+}
+
+// iPhone: keep the sheet above the on-screen keyboard
+if(window.visualViewport){
+  const kb=()=>{const v=Math.max(0,innerHeight-visualViewport.height-visualViewport.offsetTop),up=v>80&&visualViewport.scale<1.05;
+    document.documentElement.style.setProperty('--kb',up?v+'px':'0px');document.body.classList.toggle('kbup',up)};
+  visualViewport.addEventListener('resize',kb);visualViewport.addEventListener('scroll',kb);
+}
+
+function start(){
+  Store.init();
+  App.off=OFF.create({fetch:(...a)=>fetch(...a),now:()=>Date.now(),storage:safeStorage()});
+  Store.on(refresh);
+  addEventListener('hashchange',route);
+  if(!location.hash&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)history.replaceState(null,'','#setup');
+  notice();route();
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  try{navigator.storage?.persist?.().catch(()=>{})}catch{}
+  // a new day while the page stays open
+  let day=KN.ymd(new Date());
+  document.addEventListener('visibilitychange',()=>{const d=KN.ymd(new Date());if(!document.hidden&&d!==day){day=d;App.date=null;if(!stack.length)refresh()}});
+}
+function safeStorage(){
+  try{localStorage.getItem('x');return localStorage}
+  catch{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}}
+}
+window.App={h,icon,uid,sheet,closeAll,toast,run,Views,start,go,refresh,redraw:()=>draw(true),off:null,date:null,scanFor:null,
+  today:()=>KN.ymd(new Date()),day:()=>App.date||App.today(),get sheets(){return stack.length},topSheet:()=>stack.at(-1)};
+})();

@@ -1,0 +1,237 @@
+// Main loop in a real browser, with Open Food Facts mocked. No real network.
+// NODE_PATH=/opt/node-tools/node_modules node nutrition/tests/e2e.js [folder for screenshots]
+'use strict';
+const http=require('http'),fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert');
+const {chromium}=require('playwright');
+const ROOT=path.resolve(__dirname,'../..'),SHOTS=process.argv[2];
+const MIME={html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',webmanifest:'application/manifest+json'};
+const CODE='9001234567896',CAMERA='4006381333931',UNKNOWN='5901234123457',DOWN='4000417025005';
+
+const product=(code,x)=>({status:'success',code,product:{code,product_name_de:'Clever Haferflocken zart',brands:'Clever',quantity:'500 g',product_quantity:500,product_quantity_unit:'g',serving_size:'50 g',allergens_tags:['en:gluten'],
+  nutriments:{'energy-kcal_100g':372,'fat_100g':7,'saturated-fat_100g':1.3,'carbohydrates_100g':58.7,'sugars_100g':0.7,'proteins_100g':13.5,'salt_100g':0},...x}});
+const PRODUCTS={[CODE]:product(CODE),[CAMERA]:product(CAMERA,{product_name_de:'Ja! Natürlich Bio Vollmilch 3,6 %',brands:'Ja! Natürlich',quantity:'1 l',product_quantity:1000,product_quantity_unit:'ml',serving_size:'200 ml',allergens_tags:['en:milk'],
+  nutriments:{'energy-kcal_100g':66,'fat_100g':3.6,'carbohydrates_100g':4.8,'sugars_100g':4.8,'proteins_100g':3.3,'salt_100g':0.13}})};
+
+// a still video of one barcode, for Chrome's fake camera
+function cameraFile(code){
+  const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],PAR=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+  const inv=s=>s.replace(/./g,c=>c==='1'?'0':'1'),enc=(d,k)=>k==='L'?L[d]:k==='R'?inv(L[d]):[...inv(L[d])].reverse().join('');
+  let m='101';for(let i=0;i<6;i++)m+=enc(code[i+1],PAR[code[0]][i]);m+='01010';for(let i=7;i<13;i++)m+=enc(code[i],'R');m+='101';
+  const W=1280,H=720,u=5,x0=(W-95*u)>>1,Y=Buffer.alloc(W*H,235);
+  for(let y=230;y<490;y++)for(let i=0;i<95;i++)if(m[i]==='1')Y.fill(16,y*W+x0+i*u,y*W+x0+(i+1)*u);
+  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'kn-')),'cam.y4m'),frame=Buffer.concat([Buffer.from('FRAME\n'),Y,Buffer.alloc(W*H/2,128)]);
+  fs.writeFileSync(file,Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420\n`),frame,frame]));return file;
+}
+
+const server=http.createServer((q,r)=>{
+  const f=path.join(ROOT,decodeURIComponent(new URL(q.url,'http://x').pathname).replace(/\/$/,'/index.html'));
+  if(!f.startsWith(ROOT)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.writeHead(404);return r.end()}
+  r.writeHead(200,{'content-type':MIME[path.extname(f).slice(1)]||'application/octet-stream'});fs.createReadStream(f).pipe(r);
+});
+
+(async()=>{
+  await new Promise(ok=>server.listen(0,'localhost',ok));
+  const URL0=`http://localhost:${server.address().port}/nutrition/`;
+  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-video-capture='+cameraFile(CAMERA)]});
+  const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,reducedMotion:'reduce',hasTouch:true,deviceScaleFactor:2,permissions:['camera'],acceptDownloads:true,timezoneId:'Europe/Vienna'});
+  const errors=[],asked=[];
+  // context.route also sees requests made while a service worker is active
+  await ctx.route(/openfoodfacts\.org/,route=>{
+    const u=new URL(route.request().url());asked.push(u.href);
+    const json=(status,body)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
+    if(u.pathname==='/search')return json(200,{hits:[{code:'9100000000014',brands:['xx:clever'],quantity:'400 g',product_name_de:'Clever Passierte Tomaten',nutriments:{'energy-kcal_100g':28,'proteins_100g':1.4}}]});
+    const code=u.pathname.split('/').pop();
+    if(code===DOWN)return route.fulfill({status:503,contentType:'text/html',headers:{'access-control-allow-origin':'*'},body:'<h1>busy</h1>'});
+    return PRODUCTS[code]?json(200,PRODUCTS[code]):json(404,{status:'failure',result:{id:'product_not_found'}});
+  });
+  const page=await ctx.newPage();page.setDefaultTimeout(8000);
+  page.on('pageerror',e=>errors.push('page: '+e.message));
+  page.on('console',m=>{if(m.type()==='error'&&!/status of (404|503)|ERR_INTERNET_DISCONNECTED/.test(m.text()))errors.push('console: '+m.text())});
+  const b=(name,o={})=>page.getByRole('button',{name,exact:true,...o});
+  const top=()=>page.locator('.back').last();
+  const pick=name=>top().getByRole('radio',{name,exact:true}).check();
+  const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('kogsnutrition-v1')||'null'));
+  const go=h=>page.evaluate(h=>{location.hash=h},h);
+  const toast=t=>page.locator('.toast',{hasText:t}).waitFor();
+  const shot=async n=>{if(SHOTS){await page.waitForTimeout(250);await page.screenshot({path:path.join(SHOTS,n+'.png')})}};
+  const typeCode=async c=>{await go('#scan');await page.getByLabel('Search for a food').fill(c);await page.keyboard.press('Enter')};
+  const noShift=async(act,sel)=>{const y=()=>page.locator(sel).first().evaluate(e=>e.getBoundingClientRect().top);const a=await y();await act();assert.equal(await y(),a,'layout moved: '+sel)};
+  const step=async(name,f)=>{try{await f();console.log('ok   '+name)}catch(e){console.log('FAIL '+name);if(SHOTS)await page.screenshot({path:path.join(SHOTS,'FAIL.png')});throw e}};
+
+  try{
+    await step('setup: keys, skip, back, draft survives a reload',async()=>{
+      await page.goto(URL0);await page.getByText('Scan it, store it').waitFor();await shot('setup-start');
+      await b('Start').click();await page.getByText('What should the app help with?').waitFor();
+      for(const k of ['1','2','3','4'])await page.keyboard.press(k);await shot('setup-many');await b('Next').click();
+      await page.keyboard.press('2'); // 3 times
+      await page.getByText('How many portions').waitFor();await b('Back').click();
+      await page.getByRole('button',{name:/3 times/,pressed:true}).waitFor();await b('Skip').click();await b('Back').click();
+      await page.getByLabel(/Another number/).fill('3');await b('Use this').click();
+      await page.reload();await page.getByText('How many portions').waitFor();await shot('setup-question');
+      await page.keyboard.press('3');await page.keyboard.press('4');await page.keyboard.press('2');await page.keyboard.press('2');
+      await page.getByText('Where do you shop?').waitFor();await page.keyboard.press('2');await page.keyboard.press('3');await b('Next').click();
+      await page.keyboard.press('2');await page.getByText('Which values').waitFor();await page.keyboard.press('2');
+      await page.getByText('anything you avoid').waitFor();await b('Skip').click();await shot('setup-review');await b('Save').click();
+      const p=(await state()).profile;assert.equal(p.cookPerWeek,3);assert.equal(p.batch,4);assert.deepEqual(p.stores,['Billa','Hofer']);assert.deepEqual(p.avoid,[]);assert.equal(p.track,'macros');
+      await page.getByText('Nothing logged').first().waitFor();
+    });
+    await step('typed barcode, confirm, pantry, eat, undo',async()=>{
+      await typeCode(CODE);await page.getByText('First time here').waitFor();
+      assert.match(await top().innerText(),/Fibre\s+No value/);await shot('product-new');
+      await b('Matches the pack').click();await pick('To pantry');
+      await top().getByText('500 g').first().waitFor();await shot('product-pantry');
+      await b('Put in the pantry').click();await toast('Added to pantry');
+      await page.locator('.finder').getByRole('button',{name:/Haferflocken/}).click(); // the known product: one tap, amount ready
+      await top().getByText('1 serving (50 g): 186 kcal, 6.8 g protein').waitFor();
+      const amount=top().getByLabel('Amount');
+      await noShift(()=>amount.fill('1,5'),'.sheet .amount');await top().getByText('279 kcal').waitFor();
+      await amount.fill('1');await shot('product-eat');await b('Eat').click();await toast('Added to');
+      let s=await state();const sum=()=>Object.values(s.moves).reduce((a,m)=>a+m.q,0);
+      assert.equal(sum(),450);assert.equal(Object.keys(s.diary).length,1);
+      await b('Undo').click();await toast('Undone');s=await state();assert.equal(sum(),500);assert.equal(Object.keys(s.diary).length,0);
+      await page.locator('.finder').getByRole('button',{name:/Haferflocken/}).click();await b('Eat').click();await toast('Added to');
+      s=await state();assert.equal(sum(),450);
+    });
+    await step('live camera reads a barcode by itself on #scan',async()=>{
+      await go('#today');await go('#scan');await page.getByText('First time here').waitFor({timeout:20000});
+      assert.match(await top().innerText(),/Vollmilch/);await b('Matches the pack').click();
+      await pick('To pantry');await pick('Fridge');await pick('Use by');
+      await top().getByLabel('Date',{exact:true}).fill(await page.evaluate(()=>KN.addDays(KN.ymd(new Date()),2)));
+      await b('Put in the pantry').click();await toast('Added to pantry');await shot('scan');
+      await page.waitForTimeout(1200);assert.equal(await page.locator('.back').count(),0,'the same pack must not count twice');
+    });
+    await step('unknown barcode: own label form keeps the number',async()=>{
+      await typeCode(UNKNOWN);await page.getByText('not in Open Food Facts').waitFor();
+      await top().getByLabel('Name').fill('Kürbiskernöl vom Hof');await top().getByLabel(/Pack size/).fill('0,5 l');
+      await pick('100 ml');await top().getByLabel('Energy').fill('828');await top().getByLabel(/^Fat/).fill('92,0');
+      await shot('label-form');await b('Save').click();await top().getByRole('radio',{name:'Eat'}).waitFor();
+      const f=Object.values((await state()).foods).find(f=>f.code===UNKNOWN);
+      assert.equal(f.n.fat,92);assert.equal(f.n.protein,null);assert.deepEqual(f.pack,{q:500,u:'ml'});assert.equal(f.per,'ml');
+      await page.keyboard.press('Escape');assert.equal(await page.locator('.back').count(),0);
+    });
+    await step('service down, wrong digit and shop code are said differently',async()=>{
+      await typeCode(DOWN);await page.getByText('not reachable at the moment').waitFor();await page.keyboard.press('Escape');
+      await typeCode('9001234567890');await toast('check digit');
+      await typeCode('2012345678903'.slice(0,12)+await page.evaluate(()=>[...Array(10).keys()].find(d=>KN.checkCode('201234567890'+d).ok)));
+      await page.getByText('shop’s own code').waitFor();await page.keyboard.press('Escape');
+    });
+    await step('search online only on submit',async()=>{
+      const n=asked.length;await go('#scan');await page.getByLabel('Search for a food').fill('passierte');await page.waitForTimeout(300);assert.equal(asked.length,n);
+      await page.keyboard.press('Enter');await page.getByRole('button',{name:/Passierte Tomaten/}).click();await b('Matches the pack').click();await page.keyboard.press('Escape');
+    });
+    await step('Today: basic food, quick entry, partial sums, copy, edit',async()=>{
+      await go('#today');await b('Add to breakfast').click();await top().getByLabel('Search for a food').fill('apfel');
+      await top().getByRole('button',{name:/^Apple/}).click();await top().getByLabel('Amount').fill('150');await top().getByText('150 g: 78 kcal').waitFor();
+      await pick('Breakfast');await b('Eat').click();
+      await b('Add to lunch').click();await shot('add-to-meal');await b('Quick entry').click();await top().getByLabel('Name').fill('Leberkäsesemmel');await top().getByLabel(/Energy/).fill('520');await b('Add').click();
+      await page.getByText('without a value for').first().waitFor();await page.getByText('at least').first().waitFor();await shot('today');
+      await page.getByRole('button',{name:/^Apple/}).click();await top().getByLabel('How much').or(top().getByLabel('Amount')).first().fill('300');await b('Save').click();
+      const e=Object.values((await state()).diary).find(e=>e.name==='Apple');assert.equal(e.q,300);assert.equal(e.n.kcal,156);
+      await b('Day after').click();await b('Add to breakfast').click();await b('Copy a meal').click();await top().getByRole('button',{name:/Apple/}).click();await toast('Copied');
+      await b('Undo').click();await b('Day before').click();
+    });
+    await step('recipe, cook, portions stored and eaten',async()=>{
+      await go('#cook/new');await page.getByLabel('Name').fill('Haferbrei mit Milch');await page.getByLabel('Time in total').fill('15');
+      await b('Find a food').click();await top().getByRole('button',{name:/Haferflocken/}).click();await page.getByLabel(/^Amount of Clever/).fill('200');
+      await b('Find a food').click();await top().getByLabel('Search for a food').fill('vollmilch');await top().getByRole('button',{name:/Vollmilch/}).click();await page.getByLabel(/^Amount of Ja/).fill('1200');
+      await b('Add by name').click();await page.getByLabel('Ingredient 3',{exact:true}).fill('Salz');
+      await page.getByLabel(/^Steps/).fill('Milch aufkochen.\nFlocken einrühren und 5 min köcheln lassen.\nVom Herd nehmen, 1 min ziehen lassen.');await shot('recipe-edit');
+      await b('Save').click();await page.getByText('200 ml missing').waitFor();await shot('recipe');
+      await b('Put missing on the list').click();await toast('on the shopping list');
+      await b('Less: portions').click();await page.getByText('Ingredients for 3').waitFor();
+      await page.getByRole('link',{name:'Start cooking'}).click();await page.getByText('Get ready').waitFor();
+      await b('Next').click();await b('Next').click();await page.getByRole('button',{name:'Start 5 min'}).click();await page.getByText('4:5').waitFor();await shot('cook-step');
+      await b('Next').click();await b('Finish').click();await page.getByText('What was really used?').waitFor();
+      await page.getByText('Not counted, because').waitFor();await shot('cook-finish');
+      await top().getByText('left to store').waitFor();await b('Save').click();await toast('Cooked');
+      const s=await state(),l=Object.values(s.lots).find(l=>l.kind==='batch');assert.ok(Math.abs(l.n.kcal-384)<.01,'kcal per portion '+l.n.kcal);assert.equal(l.n.fibre,null);
+      const left=id=>Object.values(s.moves).filter(m=>m.lotId===id).reduce((a,m)=>a+m.q,0);assert.equal(left(l.id),1); // 3 made, 1 me, 1 other
+      assert.equal(left(Object.values(s.lots).find(x=>/Hafer/.test(x.name)&&x.kind==='food').id),300);
+      await go('#today');await b('Add to snack').click();await top().getByRole('button',{name:/Haferbrei/}).click();await b('Eat').click();await toast('Added to snack');
+    });
+    await step('shopping, tick, bought, pantry',async()=>{
+      await go('#shopping');const q=page.getByLabel('Add to the list');
+      for(const x of ['3 Zitronen','Topfen 250 g','Schwarzbrot']){await q.fill(x);await page.keyboard.press('Enter')}
+      await page.getByRole('button',{name:'Change Topfen'}).waitFor();
+      await noShift(()=>page.getByLabel('Topfen',{exact:true}).check(),'.row:has([aria-label="Change Schwarzbrot"])');await shot('shopping');
+      assert.equal(Object.keys((await state()).buys).length,0);
+      await b('Record what I bought').click();await top().getByLabel('Price').fill('1,49');await pick('Hofer');await pick('Fridge');await shot('bought');await b('Save').click();await toast('added to pantry');
+      const s=await state(),buy=Object.values(s.buys)[0];assert.equal(buy.cents,149);assert.equal(buy.store,'Hofer');assert.ok(Object.values(s.lots).some(l=>l.name==='Topfen'&&l.loc==='fridge'));
+    });
+    await step('pantry: split to the freezer, throw away, dates',async()=>{
+      await go('#pantry');await page.getByText('Best before').or(page.getByText('No date')).first().waitFor();await shot('pantry');
+      await page.getByRole('button',{name:/Haferflocken/}).click();await shot('pantry-item');await b('Move: Place').click();
+      await top().getByLabel('How much').fill('100');await b('Move').last().click();await toast('Moved 100 g to freezer');
+      await b('Throw away').click();await top().getByLabel('How much').fill('50');await b('Throw away').last().click();await toast('Threw away 50 g');await page.keyboard.press('Escape');
+      assert.equal(await page.getByRole('button',{name:/Haferflocken/}).count(),2);
+    });
+    await step('scan into a recipe and into a meal; read a photo',async()=>{
+      await go('#cook/new');await page.getByLabel('Name').fill('Kakao');await b('Scan').click();
+      await b('Add to recipe').waitFor({timeout:20000});await top().getByLabel('Amount').fill('250');await b('Add to recipe').click();
+      await page.waitForURL(/#cook\/new$/);assert.equal(await page.getByLabel(/^Amount of Ja/).inputValue(),'250');assert.equal(await page.getByLabel('Name').inputValue(),'Kakao');
+      await b('Leave without saving').click();
+      await go('#today');await b('Add to dinner').click();await b('Scan').click();await page.getByText('Adding to dinner').waitFor();
+      await top().getByRole('radio',{name:'Dinner',checked:true}).waitFor({timeout:20000});
+      await b('Eat').click();await toast('Added to dinner');await page.waitForURL(/#today$/);await b('Undo').click();
+      await go('#scan');await page.locator('.back').waitFor({timeout:20000});await page.keyboard.press('Escape');await b('Stop').click();
+      const png=await page.evaluate(async()=>{const c=document.createElement('canvas');c.width=1200;c.height=600;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,1200,600);x.fillStyle='#000';
+        // EAN-8 40123455
+        const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],d='40123455',inv=s=>s.replace(/./g,q=>q==='1'?'0':'1');
+        const m='101'+[...d.slice(0,4)].map(q=>L[q]).join('')+'01010'+[...d.slice(4)].map(q=>inv(L[q])).join('')+'101';[...m].forEach((q,i)=>{if(q==='1')x.fillRect(200+i*11,120,11,360)});return c.toDataURL().split(',')[1]});
+      await page.locator('.stage input[type=file]').setInputFiles({name:'p.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await page.getByText('Barcode 40123455').waitFor();await page.keyboard.press('Escape');
+    });
+    await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
+    let file;
+    await step('backup, wipe, import; the same file again changes nothing',async()=>{
+      await go('#more');await shot('more');await go('#more/backup');await shot('backup');
+      const [d]=await Promise.all([page.waitForEvent('download'),b('Save the file').click()]);file=await d.path();await toast('Backup saved');
+      const before=await state();
+      await go('#more/delete');assert.ok(await b('Delete all data').isDisabled());await page.getByLabel(/Type “delete”/).fill('delete');await b('Delete all data').click();await toast('deleted');
+      assert.equal(Object.keys((await state()).foods).length,0);
+      await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Merge this backup?').waitFor();await shot('import');await b('Merge').click();await toast('Backup merged');
+      const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys'])assert.deepEqual(after[k],before[k],k);
+      await page.locator('input[type=file]').setInputFiles(file);await page.getByText('already here').waitFor();await b('Close').last().click();
+      await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a KogsNutrition backup');
+    });
+    await step('reload keeps all; another tab refreshes',async()=>{
+      const a=JSON.stringify(await state());await page.reload();assert.equal(JSON.stringify(await state()),a);
+      const two=await ctx.newPage();await two.goto(URL0+'#shopping');await page.goto(URL0+'#shopping');
+      await page.getByLabel('Add to the list').fill('Honig');await page.keyboard.press('Enter');await two.getByText('Honig',{exact:true}).waitFor();await two.close();
+    });
+    await step('damaged data is kept aside and said',async()=>{
+      const good=await page.evaluate(()=>localStorage.getItem('kogsnutrition-v1'));
+      await page.evaluate(()=>localStorage.setItem('kogsnutrition-v1','{broken'));await page.reload();await page.getByText('damaged text was kept').waitFor();
+      assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('kogsnutrition-v1-broken-')&&localStorage[k]==='{broken')));
+      await page.evaluate(g=>localStorage.setItem('kogsnutrition-v1',g),good);await page.reload();
+    });
+    await step('offline start; offline is said differently',async()=>{
+      await page.evaluate(()=>navigator.serviceWorker.ready);await page.reload();
+      await ctx.setOffline(true);await page.goto(URL0+'#shopping');await page.reload();await page.getByText('Honig',{exact:true}).waitFor();
+      await typeCode('9002490100070');await page.getByText('There is no connection').waitFor();await page.keyboard.press('Escape');await ctx.setOffline(false);
+      assert.ok(!(await page.evaluate(async()=>{const o=[];for(const k of await caches.keys())for(const r of await(await caches.open(k)).keys())o.push(r.url);return o})).some(u=>u.includes('openfoodfacts')));
+    });
+    await step('no sideways scrolling at 320 px, 390 px and on a laptop',async()=>{
+      const id=Object.keys((await state()).recipes)[0];
+      for(const [w,hh] of [[320,640],[390,844],[1280,800]]){
+        await page.setViewportSize({width:w,height:hh});
+        for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/recipes','more/about','setup']){
+          await go('#'+r);await page.waitForTimeout(80);
+          if(await page.locator('.back').count())await page.keyboard.press('Escape');
+          const x=await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>2&&b.height>2&&b.right>innerWidth+1&&!e.closest('.stage')&&!e.closest('.vh')}).map(e=>e.tagName+'.'+e.className).slice(0,3));
+          assert.deepEqual(x,[],`${r} at ${w}`);
+          if(w!==390)await shot((w===320?'320-':'wide-')+r.replace(id,'recipe').replace(/\//g,'-'));
+        }
+      }
+      // text at twice the size
+      await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{document.documentElement.style.fontSize='200%'});
+      for(const r of ['today','pantry','cook/'+id,'shopping','week','more/values','setup']){await go('#'+r);await page.waitForTimeout(80);
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#main *')].every(e=>e.closest('.vh')||e.getBoundingClientRect().right<=innerWidth+1)),r+' at 200 % text');await shot('big-'+r.replace(id,'recipe').replace('/','-'))}
+      await page.evaluate(()=>{document.documentElement.style.fontSize=''});
+      if(SHOTS){await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});for(const r of ['today','pantry','scan','cook/'+id,'shopping','week']){await go('#'+r);await page.waitForTimeout(80);if(await page.locator('.back').count()){await shot('dark-sheet');await page.keyboard.press('Escape')}await shot('dark-'+r.replace(id,'recipe').replace('/','-'))}}
+    });
+    assert.deepEqual(errors,[]);
+    assert.ok(asked.every(u=>/^https:\/\/(world|search)\.openfoodfacts\.org\//.test(u)));
+    console.log('all steps passed');
+  }catch(e){console.error(e.message.split('\n').slice(0,14).join('\n'));if(errors.length)console.error('browser errors:',errors);process.exitCode=1}
+  finally{await browser.close();server.close()}
+})();

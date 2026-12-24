@@ -1,0 +1,95 @@
+// Pantry: what is there, where, and until when.
+(function(){'use strict';
+const {h,icon,sheet,run,closeAll,Views,go}=App;
+const {btn,txt,ib,row,panel,input,choice,amount}=P;
+let filter='all',query='',list=null;
+
+const line=s=>row({title:s.lot.name,sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,s.lot.unit),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
+function groups(){
+  const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
+  const hit=all.filter(s=>words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
+  if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. Scan a product and choose “To pantry”.',h('a',{class:'btn main',href:'#scan'},icon('scan'),'Scan a product'),btn('Find by name',add))));
+  if(!hit.length)return h('p',{class:'soft'},`Nothing here matches “${query}”.`);
+  if(filter==='dates'){
+    const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
+    return h('div',{class:'cols c2'},d.length?panel({title:'Dates to look at'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'Without a date'},rest.map(line)));
+  }
+  const batch=hit.filter(s=>s.lot.kind==='batch'&&(filter==='all'||s.lot.loc===filter)),food=l=>hit.filter(s=>s.lot.kind!=='batch'&&s.lot.loc===l);
+  const cooked=batch.length&&panel({title:'Cooked portions'},batch.map(line));
+  const locs=(filter==='all'?['fridge','freezer','pantry']:[filter]).map(l=>[l,food(l)]).filter(x=>x[1].length).map(([l,x])=>panel({title:P.LOC[l]},x.map(line)));
+  if(!cooked&&!locs.length)return h('p',{class:'soft'},`Nothing in the ${P.LOC[filter].toLowerCase()}.`);
+  const col=[cooked,...locs].filter(Boolean);
+  return h('div',{class:'cols '+(col.length>2?'c3':'c2')},col.length>3?[h('div',{class:'stack'},col[0],col[1]),...col.slice(2)]:col);
+}
+const add=()=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantry'}));
+Views.pantry={
+  render(arg){
+    if(arg==='dates'){filter='dates';history.replaceState(null,'','#pantry')}
+    list=h('div');
+    const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();list.replaceChildren(groups())}});
+    const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;list.replaceChildren(groups())}});
+    list.append(groups());
+    return{title:'Pantry',actions:[ib('plus','Put something in the pantry',add,{key:'add'})],body:h('div',{class:'stack'},h('div',{class:'cols c2'},q,c.el),list)};
+  },
+  leave(){query='';filter='all'}
+};
+
+// ---- one item ----
+const find=id=>KN.stock(P.st(),App.today()).find(s=>s.lot.id===id);
+function units(s){const l=s.lot,f=s.food;return [[l.unit,({pc:'piece',portion:'portion'})[l.unit]||l.unit],...(f&&l.kind==='food'?P.unitsFor(f).filter(u=>u[0]!==l.unit&&Food.conv(f,1,u[0],l.unit)!==null):[])]}
+function lotSheet(id){
+  let s=find(id);if(!s)return;
+  const sh=sheet({title:s.lot.name,sub:s.food&&P.foodSub(s.food)});
+  const off=Store.on(()=>{s=find(id);if(!sh.open)return off();if(s)show();else{off();sh.close()}});
+  function show(){
+    const l=s.lot,open=l.opened;
+    const fact=(t,v,b,fn,sub)=>row({title:t,sub,fig:h('span',{class:'factv'},v),after:h('button',{type:'button',class:'txt',onclick:fn,'aria-label':`${b}: ${t}`},b)});
+    sh.body(h('div',{class:'stack'},s.state==='blocked'&&P.warn('The use-by date has passed. It is left out of suggestions and cannot be eaten or cooked from here. If the date is wrong, change it.'),
+      h('div',{class:'rows'},
+        fact('Left',P.qty(s.q,l.unit),'Count again',()=>part(s,'count')),
+        fact('Place',P.LOC[l.loc],'Move',()=>part(s,'move')),
+        fact('Date',P.status(s),'Change',()=>dates(s)),
+        l.kind==='batch'?row({title:'Cooked',fig:h('span',null,l.cooked?P.dweek(l.cooked):'')})
+          :fact('Opened',open?P.dshort(open):'No',open?'Not open':'Opened today',()=>run({t:'lot.edit',lotId:l.id,opened:open?null:App.today()},{say:open?'Marked as not opened':'Marked as opened today'})),
+        l.bought&&row({title:'Bought',fig:h('span',null,P.dweek(l.bought))}),
+        l.frozen&&row({title:'Frozen',fig:h('span',null,P.dweek(l.frozen))})),
+      l.kind==='batch'&&P.track()!=='none'&&l.partial&&h('div',{class:'sect'},h('h3',null,'Values'),P.label([{head:'per portion',sum:l.partial}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(l.partial,'ingredient')))));
+    sh.foot(h('div',{class:'btns'},btn('Throw away',()=>part(s,'waste')),btn('Use some',()=>part(s,'use')),
+      s.state!=='blocked'&&btn('Eat',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
+  }
+  show();
+}
+const WHAT={use:['Use some','Take out','For cooking or for someone else. Nothing is written to the diary.'],count:['Count again','Save','How much is really left?'],waste:['Throw away','Throw away','Counted under “Thrown away” in the week.'],move:['Move','Move',null]};
+function part(s,what){
+  const l=s.lot,[title,go,note]=WHAT[what],sh=sheet({title,sub:l.name});
+  const a=amount({food:s.food,units:units(s),q:s.q,u:l.unit,label:what==='count'?'Left now':'How much',result:(q,u)=>{
+    const x=q===null?null:Food.conv(s.food,q,u,l.unit);if(x===null)return 'Enter an amount.';
+    if(what==='count')return `Before: ${P.qty(s.q,l.unit)}`;
+    return x>s.q+.001?`Only ${P.qty(s.q,l.unit)} there.`:x>=s.q-.001?'All of it':`${P.qty(Math.round((s.q-x)*100)/100,l.unit)} stays`}});
+  if(what==='use'&&s.q>1&&!['g','ml'].includes(l.unit))a.set(1,l.unit);
+  const loc=what==='move'&&P.place(l.loc==='freezer'?'fridge':'freezer',null,'Where to'),date=what==='move'&&P.dateForm(l.date);
+  sh.body(h('div',{class:'stack'},note&&h('p',{class:'soft'},note),a.el,loc&&loc.el,date&&date.el));
+  sh.foot(btn(go,()=>{
+    const zero=what==='count'&&KN.parseNum(a.input.value)===0,g=a.get();
+    if(!g&&!zero)return sh.error('Enter an amount above 0.');
+    const x=zero?0:Food.conv(s.food,g.q,g.u,l.unit);
+    if(what!=='count'&&x>s.q+.001)return sh.error(`Only ${P.qty(s.q,l.unit)} there.`);
+    const left=Math.max(0,Math.round((s.q-x)*1000)/1000),t=P.qty(zero?0:g.q,zero?l.unit:g.u);
+    let op,say;
+    if(what==='count')[op,say]=[{t:'lot.set',lotId:l.id,q:x,why:'correct'},`Now ${t}`];
+    if(what==='use')[op,say]=[{t:'lot.set',lotId:l.id,q:left,why:'correct'},`Took out ${t}`];
+    if(what==='waste')[op,say]=[{t:'lot.set',lotId:l.id,q:left,why:'waste'},`Threw away ${t}`];
+    if(what==='move'){
+      if(!date.ok())return sh.error('Choose the date, or “No date”.');
+      say=`Moved ${t} to ${P.LOC[loc.value].toLowerCase()}`;
+      if(left&&loc.value===l.loc)return sh.error('Choose another place.');
+      op=left?{t:'lot.split',lotId:l.id,q:x,loc:loc.value,date:date.get()}:{t:'lot.edit',lotId:l.id,loc:loc.value,date:date.get()};
+    }
+    if(run(op,{say,sheet:sh}))sh.close();
+  },'main'));
+}
+function dates(s){
+  const sh=sheet({title:'Date',sub:s.lot.name}),d=P.dateForm(s.lot.date);
+  sh.body(d.el);sh.foot(btn('Save',()=>{if(!d.ok())return sh.error('Choose the date, or “No date”.');if(run({t:'lot.edit',lotId:s.lot.id,date:d.get()},{say:'Date saved',sheet:sh}))sh.close()},'main'));
+}
+})();

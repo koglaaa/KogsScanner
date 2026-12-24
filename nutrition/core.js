@@ -1,0 +1,1031 @@
+// KogsNutrition pure logic (see ARCHITECTURE.md). No DOM, no storage, no clock of its own.
+(function (root) {
+'use strict';
+const ROWS = typeof module !== 'undefined' && module.exports ? require('./generic-foods.js') : root.GENERIC_ROWS;
+
+const NKEYS = ['kcal', 'fat', 'sat', 'carb', 'sugar', 'fibre', 'protein', 'salt'];
+const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
+const LOCS = ['pantry', 'fridge', 'freezer'];
+const LOT_UNITS = ['g', 'ml', 'pc', 'portion'];
+const WHY = ['add', 'eat', 'cook', 'waste', 'correct', 'split', 'undo'];
+const TABLES = ['foods', 'diary', 'lots', 'recipes', 'shop', 'buys', 'hints'];
+const MASS = { g: 1, kg: 1000, dag: 10 };
+const VOLUME = { ml: 1, cl: 10, dl: 100, l: 1000, tbsp: 15, tsp: 5 };
+const ALIASES = { el: 'tbsp', tl: 'tsp', stk: 'pc', 'stück': 'pc', pcs: 'pc', pkg: 'pack', pck: 'pack', liter: 'l' };
+
+class KNError extends Error {
+  constructor(code, message) { super(message || code); this.name = 'KNError'; this.code = code; }
+}
+const fail = (code, message) => { throw new KNError(code, message); };
+
+const has = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
+const get = (o, k) => (has(o, k) ? o[k] : null);
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isNum = x => typeof x === 'number' && Number.isFinite(x);
+const round = (x, digits) => { const f = 10 ** digits; return Math.round((x + Number.EPSILON) * f) / f; };
+const r3 = x => round(x, 3);
+const text = x => (typeof x === 'string' ? x.trim() : '');
+
+/* ---------- numbers, units, quantities ---------- */
+
+// Only non-negative amounts exist in this app, so a minus sign is not a number here.
+function parseNum(str) {
+  if (isNum(str)) return str >= 0 ? str : null;
+  const s = String(str ?? '').trim().replace(',', '.');
+  const frac = s.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (frac) return Number(frac[2]) ? Number(frac[1]) / Number(frac[2]) : null;
+  return /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : null;
+}
+
+// Unknown numbers format as '' so the caller decides what to show instead.
+function fmt(num, maxDigits = 2) {
+  return isNum(num) ? String(round(num, maxDigits)) : '';
+}
+
+function unit(u) {
+  const s = String(u ?? '').trim().toLowerCase().replace(/\.$/, '');
+  const c = get(ALIASES, s) || s;
+  return has(MASS, c) || has(VOLUME, c) || ['pc', 'pack', 'portion'].includes(c) ? c : null;
+}
+
+// Result is always in g, ml or pc; "6 x 1,5 l" is the total.
+function parseQty(str) {
+  const m = String(str ?? '').trim().toLowerCase()
+    .match(/^(?:(\d+)\s*[x×*]\s*)?(\d+(?:[.,]\d+)?|\d+\s*\/\s*\d+)\s*([a-zü]+)\.?(?:\s*[℮e])?$/);
+  if (!m) return null;
+  const u = unit(m[3]);
+  const q = parseNum(m[2]) * (m[1] ? Number(m[1]) : 1);
+  if (!(q > 0)) return null;
+  if (has(MASS, u)) return { q: r3(q * MASS[u]), u: 'g' };
+  if (has(VOLUME, u)) return { q: r3(q * VOLUME[u]), u: 'ml' };
+  return u === 'pc' ? { q, u } : null;
+}
+
+function toBase(food, q, u) {
+  const c = unit(u);
+  if (!c || !isNum(q) || q < 0) return null;
+  if (has(MASS, c)) return { q: q * MASS[c], u: 'g' };
+  if (has(VOLUME, c)) return { q: q * VOLUME[c], u: 'ml' };
+  const size = food && (c === 'pc' ? food.piece : c === 'pack' ? food.pack : food.serving);
+  if (!size || !(size.q > 0)) return null;
+  // a size may itself be counted ("pack of 6 pc"), but never refer back to a pack or portion
+  const su = unit(size.u);
+  if (su === 'pack' || su === 'portion' || (su === 'pc' && c === 'pc')) return null;
+  return toBase(food, q * size.q, su);
+}
+
+// Amount q of unit `from` expressed in unit `to`, or null when the food cannot tell.
+function convert(food, q, from, to) {
+  const f = unit(from), t = unit(to);
+  if (!f || !t || !isNum(q)) return null;
+  if (f === t) return q;
+  // a counted pack ("6 pc"), or one of unknown size, converts to pieces without any weight
+  if (f === 'pack' && t === 'pc') {
+    const p = food && food.pack;
+    if (!p || unit(p.u) === 'pc') return q * (p ? p.q : 1);
+  }
+  const a = toBase(food, q, f), one = toBase(food, 1, t);
+  return a && one && a.u === one.u && one.q > 0 ? a.q / one.q : null;
+}
+
+/* ---------- nutrients ---------- */
+
+const blankN = () => Object.fromEntries(NKEYS.map(k => [k, null]));
+const mapN = fn => Object.fromEntries(NKEYS.map(k => [k, fn(k)]));
+const cleanN = n => mapN(k => (n && isNum(n[k]) && n[k] >= 0 ? n[k] : null));
+const timesN = (n, factor) => mapN(k => (n && isNum(n[k]) ? round(n[k] * factor, 6) : null));
+
+function nutrients(food, q, u) {
+  const b = toBase(food, q, u);
+  if (!b || !food || b.u !== food.per) return blankN();
+  return timesN(food.n, b.q / 100);
+}
+
+function sumN(list) {
+  return mapN(k => {
+    let v = 0, known = 0;
+    for (const n of list) if (n && isNum(n[k])) { v += n[k]; known++; }
+    return { v: known ? round(v, 6) : null, known, total: list.length };
+  });
+}
+const divideSum = (sum, by) => mapN(k => ({ ...sum[k], v: sum[k].v === null ? null : round(sum[k].v / by, 6) }));
+
+/* ---------- barcodes ---------- */
+
+const KINDS = { 8: 'EAN8', 12: 'UPCA', 13: 'EAN13', 14: 'GTIN14' };
+
+function checkDigit(body) {
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) sum += Number(body[body.length - 1 - i]) * (i % 2 ? 1 : 3);
+  return (10 - (sum % 10)) % 10;
+}
+
+function checkCode(str) {
+  const code = String(str ?? '').replace(/[\s-]/g, '');
+  const kind = get(KINDS, code.length);
+  const bad = reason => ({ ok: false, code, kind: kind || null, internal: false, reason });
+  if (!/^\d+$/.test(code)) return bad('A barcode has digits only.');
+  if (!kind) return bad('A barcode has 8, 12, 13 or 14 digits.');
+  if (checkDigit(code.slice(0, -1)) !== Number(code.slice(-1))) return bad('The check digit does not match. Please check the number.');
+  const ean13 = code.length === 12 ? '0' + code : code;
+  const internal = ean13.length === 13 && /^(2|02|04)/.test(ean13);
+  return { ok: true, code, kind, internal, reason: null };
+}
+
+function gtin14(code) {
+  const s = String(code ?? '').replace(/[\s-]/g, '');
+  return /^\d{1,14}$/.test(s) ? s.padStart(14, '0') : null;
+}
+const sameCode = (a, b) => gtin14(a) !== null && gtin14(a) === gtin14(b);
+
+/* ---------- foods ---------- */
+
+const OFF_FIELDS = {
+  kcal: 'energy-kcal_100g', fat: 'fat_100g', sat: 'saturated-fat_100g', carb: 'carbohydrates_100g',
+  sugar: 'sugars_100g', fibre: 'fiber_100g', protein: 'proteins_100g', salt: 'salt_100g'
+};
+
+function offNumbers(nm, warnings) {
+  const read = (field, max, label) => {
+    const x = nm[field];
+    if (x === undefined || x === null || x === '') return null;
+    if (isNum(x) && x >= 0 && x <= max) return x;
+    warnings.push(`Implausible value for ${label} ignored.`);
+    return null;
+  };
+  const n = mapN(k => read(OFF_FIELDS[k], k === 'kcal' ? 950 : 100, k));
+  if (nm[OFF_FIELDS.kcal] === undefined) {
+    const kj = read('energy-kj_100g', 950 * 4.184, 'energy (kJ)');
+    if (kj !== null) { n.kcal = round(kj / 4.184, 1); warnings.push('Energy calculated from kJ.'); }
+  }
+  if (nm[OFF_FIELDS.salt] === undefined) {
+    const sodium = read('sodium_100g', 40, 'sodium');
+    if (sodium !== null) n.salt = round(sodium * 2.5, 4);
+  }
+  if ((n.fat || 0) + (n.carb || 0) + (n.protein || 0) > 105) warnings.push('Fat, carbohydrate and protein add up to more than 100 g. Please check the label.');
+  return n;
+}
+
+function offBrand(brands) {
+  const list = Array.isArray(brands) ? [...brands] : [brands];
+  // search answers give lower-case tags such as "xx:clever"; tags after the first are often product lines
+  if (Array.isArray(brands)) list.length = Math.min(list.length, 1);
+  return list.map(b => text(b).replace(/^[a-z]{2}:(.)(.*)$/, (_, a, z) => a.toUpperCase() + z.replaceAll('-', ' '))).filter(Boolean).join(', ');
+}
+
+// Reads "30 g" as well as "1 bar (30 g)".
+function offSize(str) {
+  const inner = String(str ?? '').match(/\(([^)]*)\)/);
+  return parseQty(str) || (inner ? parseQty(inner[1]) : null);
+}
+
+function fromOff(product, now) {
+  const p = product || {};
+  const warnings = [];
+  const code = String(p.code ?? '').replace(/\D/g, '');
+  let pack = parseQty(p.quantity);
+  const pqUnit = unit(p.product_quantity_unit);
+  const pq = parseNum(p.product_quantity);
+  if (!pack && pq > 0 && pqUnit) pack = parseQty(`${pq} ${pqUnit}`);
+  const per = has(VOLUME, pqUnit) || (pack && pack.u === 'ml') ? 'ml' : 'g';
+  const name = text(p.product_name_de) || text(p.product_name) || text(p.product_name_en);
+  if (!name) warnings.push('No product name. Please add one.');
+  // an empty list usually means nobody entered allergens, so it stays "unknown"
+  const tags = Array.isArray(p.allergens_tags) ? p.allergens_tags.map(a => text(a).replace(/^[a-z]{2}:/, '')).filter(Boolean) : [];
+  const food = {
+    id: 'off:' + gtin14(code), kind: 'product', name: name || code, brand: offBrand(p.brands), code: code || null,
+    src: { p: 'off', id: code, at: now, url: 'https://world.openfoodfacts.org/product/' + code },
+    per, n: offNumbers(isObj(p.nutriments) ? p.nutriments : {}, warnings),
+    pack, serving: offSize(p.serving_size), piece: null, allergens: tags.length ? tags : null,
+    edited: false, fav: false, aisle: '', at: now, up: now
+  };
+  return { food, warnings };
+}
+
+// `de` (German names) is an extra field so that search finds both languages.
+function genericFood([ndb, name, de, , v, piece]) {
+  return {
+    id: 'usda:' + ndb, kind: 'generic', name, de, brand: '', code: null,
+    src: { p: 'usda', id: ndb, at: 0, url: 'https://fdc.nal.usda.gov/' },
+    per: 'g', n: Object.fromEntries(NKEYS.map((k, i) => [k, v[i]])),
+    pack: null, serving: null, piece: piece ? { q: piece, u: 'g' } : null, allergens: null, edited: false, fav: false, aisle: '', at: 0, up: 0
+  };
+}
+const genericFoods = () => ROWS.map(genericFood);
+
+let genericById = null;
+function findFood(state, id) {
+  if (!id) return null;
+  if (has(state.foods, id)) return state.foods[id];
+  genericById ||= new Map(genericFoods().map(f => [f.id, f]));
+  return genericById.get(id) || null;
+}
+
+// Folds umlauts and their "ae/oe/ue" spellings onto the plain vowel, on both sides of a comparison.
+function norm(s) {
+  return String(s ?? '').toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '')
+    .replace(/([aou])e/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+function searchLocal(state, query, limit = 20) {
+  const q = norm(query);
+  const words = q.split(' ').filter(Boolean);
+  const lastUse = new Map();
+  for (const e of Object.values(state.diary)) if (e.foodId) lastUse.set(e.foodId, Math.max(e.at, lastUse.get(e.foodId) || 0));
+  const isCode = /^\d{8,14}$/.test(q);
+  const rank = (food, saved) => {
+    const names = [food.name, ...String(food.de || '').split(',')].map(norm);
+    const hay = [...names, norm(food.brand)].join(' ');
+    const hit = isCode ? sameCode(food.code, q) : words.every(w => hay.includes(w));
+    if (!hit) return null;
+    const starts = q && names.some(n => n.startsWith(q)) ? 0 : 1;
+    return { food, key: [saved ? 0 : 1, starts, food.fav ? 0 : 1, -(lastUse.get(food.id) || 0)] };
+  };
+  const found = [
+    ...Object.values(state.foods).map(f => rank(f, true)),
+    ...genericFoods().filter(f => !has(state.foods, f.id)).map(f => rank(f, false))
+  ].filter(Boolean);
+  found.sort((a, b) => {
+    const i = a.key.findIndex((v, j) => v !== b.key[j]);
+    return i < 0 ? a.food.name.localeCompare(b.food.name) : a.key[i] - b.key[i];
+  });
+  return found.slice(0, limit).map(x => x.food);
+}
+
+/* ---------- dates (local calendar days, never UTC) ---------- */
+
+const pad = n => String(n).padStart(2, '0');
+function ymd(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+const parts = s => s.split('-').map(Number);
+function addDays(s, n) {
+  const [y, m, d] = parts(s);
+  return ymd(new Date(y, m - 1, d + n));
+}
+const isYmd = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && addDays(s, 0) === s;
+function monday(s) {
+  const [y, m, d] = parts(s);
+  return addDays(s, -((new Date(y, m - 1, d).getDay() + 6) % 7));
+}
+const needDate = d => (isYmd(d) ? d : fail('bad_input', 'A date (YYYY-MM-DD) is needed.'));
+
+/* ---------- stock reads ---------- */
+
+function quantities(state) {
+  const sums = new Map();
+  for (const m of Object.values(state.moves)) sums.set(m.lotId, (sums.get(m.lotId) || 0) + m.q);
+  for (const [k, v] of sums) sums.set(k, r3(v));
+  return sums;
+}
+
+function lotQty(state, lotId) {
+  let sum = 0;
+  for (const m of Object.values(state.moves)) if (m.lotId === lotId) sum += m.q;
+  return r3(sum);
+}
+
+const usedUp = (lot, day) => lot.date.kind === 'use_by' && lot.date.d < day;
+
+function lotState(lot, today) {
+  const { kind, d } = lot.date;
+  if (kind === 'unknown' || !d) return 'nodate';
+  if (d < today) return kind === 'use_by' ? 'blocked' : 'check';
+  return d <= addDays(today, 3) ? 'soon' : 'ok';
+}
+
+const firstOut = (a, b) =>
+  (a.date.d || '9999').localeCompare(b.date.d || '9999') ||
+  (a.cooked || a.bought || '').localeCompare(b.cooked || b.bought || '') || a.at - b.at;
+
+function stock(state, today) {
+  needDate(today);
+  const sums = quantities(state);
+  return Object.values(state.lots)
+    .filter(lot => sums.get(lot.id) > 0)
+    .sort(firstOut)
+    .map(lot => ({ lot, q: sums.get(lot.id), food: findFood(state, lot.foodId), state: lotState(lot, today) }));
+}
+
+// Ids decide when both sides have one; otherwise the names do.
+const sameThing = (a, b) => (a.foodId && b.foodId ? a.foodId === b.foodId : !!norm(a.name) && norm(a.name) === norm(b.name));
+
+const matching = (state, wanted, today) => {
+  const name = wanted.name || findFood(state, wanted.foodId)?.name;
+  return stock(state, today).filter(s => s.state !== 'blocked' && sameThing({ foodId: wanted.foodId, name }, s.lot));
+};
+
+// Sum of the lots in unit `to`; lots that cannot be converted are left out (count says how many fit).
+function total(entries, fallbackFood, to) {
+  let q = 0, count = 0;
+  for (const s of entries) {
+    const x = convert(s.food || fallbackFood, s.q, s.lot.unit, to);
+    if (x !== null) { q += x; count++; }
+  }
+  return { q: r3(q), count };
+}
+
+function available(state, wanted, today) {
+  const lots = matching(state, wanted, today);
+  const food = findFood(state, wanted.foodId);
+  const u = [food?.per, ...lots.map(s => s.lot.unit)].find(x => x && total(lots, food, x).count) || null;
+  return { q: u ? total(lots, food, u).q : 0, u, lots };
+}
+
+// Returns [{lotId, q, u}] in each lot's unit; covers less than asked when stock is short.
+function pickLots(state, foodId, q, u, today) {
+  const picks = [];
+  let left = q;
+  for (const s of matching(state, { foodId }, today)) {
+    if (!(left > 0.0005)) break;
+    const food = s.food || findFood(state, foodId);
+    const want = convert(food, left, u, s.lot.unit);
+    if (want === null) continue;
+    const take = r3(Math.min(want, s.q));
+    if (!(take > 0)) continue;
+    picks.push({ lotId: s.lot.id, q: take, u: s.lot.unit });
+    left = take >= r3(want) ? 0 : left - convert(food, take, s.lot.unit, u);
+  }
+  return picks;
+}
+
+/* ---------- operations ---------- */
+
+// A draft of the state: a table is copied the first time it is written, records are replaced, never edited.
+function draft(state, op, now) {
+  const next = { ...state };
+  const copied = new Set();
+  let serial = 0;
+  const table = name => {
+    if (!copied.has(name)) { next[name] = { ...next[name] }; copied.add(name); }
+    return next[name];
+  };
+  const tx = {
+    state: next, now, today: ymd(now),
+    newId: () => `${op.id}-${serial++}`,
+    put(name, record) {
+      table(name)[record.id] = record;
+      if (has(next.tomb, record.id)) delete table('tomb')[record.id];
+      return record;
+    },
+    create(name, fields) { return tx.put(name, { id: tx.newId(), ...fields, at: now, up: now }); },
+    update(name, record, patch) { return tx.put(name, { ...record, ...patch, up: now }); },
+    remove(name, id) { delete table(name)[id]; table('tomb')[id] = now; }
+  };
+  return tx;
+}
+
+const need = (tx, name, id) => get(tx.state[name], id) || fail('missing', `Not found: ${id}`);
+const positive = q => (isNum(q) && r3(q) > 0 ? q : fail('bad_quantity', 'The amount must be more than 0.'));
+const knownUnit = u => unit(u) || fail('bad_unit', `Unknown unit: ${u}`);
+const meal = m => (MEALS.includes(m) ? m : fail('bad_input', 'Unknown meal.'));
+const place = l => (LOCS.includes(l) ? l : fail('bad_input', 'Unknown place.'));
+
+// Generic foods are copied into the state the first time they are used.
+function useFood(tx, id) {
+  if (has(tx.state.foods, id)) return tx.state.foods[id];
+  const food = findFood(tx.state, id) || fail('missing', `Food not found: ${id}`);
+  return tx.put('foods', { ...food, at: tx.now, up: tx.now });
+}
+
+// The only way stock changes; returns the move id, or null when nothing changes.
+function move(tx, lotId, q, why, ref) {
+  const amount = r3(q);
+  if (!amount) return null;
+  if (r3(lotQty(tx.state, lotId) + amount) < 0) fail('not_enough', 'There is not that much left.');
+  return tx.create('moves', { lotId, q: amount, why, ref }).id;
+}
+
+function lotAmount(food, lot, q, u) {
+  const x = convert(food, q, u, lot.unit);
+  if (x === null) fail('bad_unit', `This amount cannot be taken from stock counted in ${lot.unit}.`);
+  return r3(x) > 0 ? x : fail('bad_quantity', 'The amount is too small.');
+}
+
+function lotDate(date) {
+  if (!date || date.kind === 'unknown') return { kind: 'unknown', d: null };
+  if (!['best_before', 'use_by'].includes(date.kind)) fail('bad_input', 'Unknown kind of date.');
+  return { kind: date.kind, d: needDate(date.d) };
+}
+
+function newLot(tx, fields, q, why, ref) {
+  const lot = tx.create('lots', {
+    kind: 'food', foodId: null, recipeId: null, loc: 'pantry', date: lotDate(null),
+    bought: null, opened: null, cooked: null, frozen: null, n: null, ...fields
+  });
+  move(tx, lot.id, q, why, ref || lot.id);
+  return lot;
+}
+
+// Packs, portions and kg become g/ml when the food allows it; a pack of unknown weight counts as pieces.
+function stockAmount(food, q, u) {
+  const c = knownUnit(u);
+  if (c === 'pc') return { q, unit: 'pc' };
+  if (c === 'pack' && (!food?.pack || unit(food.pack.u) === 'pc')) return { q: convert(food, q, c, 'pc'), unit: 'pc' };
+  const b = toBase(food, q, c);
+  return b ? { q: b.q, unit: b.u } : fail('bad_unit', 'This food has no weight for that unit.');
+}
+
+function addStock(tx, food, name, op, extra) {
+  const amount = stockAmount(food, positive(op.q), op.u);
+  const loc = place(extra.loc || 'pantry');
+  return newLot(tx, {
+    foodId: food ? food.id : null, name, unit: amount.unit, loc, date: lotDate(extra.date),
+    bought: extra.bought || null, opened: extra.opened || null, frozen: loc === 'freezer' ? tx.today : null
+  }, positive(amount.q), 'add');
+}
+
+function addEntry(tx, op) {
+  const d = needDate(op.d), m = meal(op.meal), note = text(op.note);
+  const base = { d, meal: m, note, foodId: null, lotId: null, q: null, u: null, moveIds: [] };
+  if (!op.foodId && !op.lotId) {
+    if (!text(op.name)) fail('bad_input', 'A name is needed.');
+    return tx.create('diary', { ...base, name: text(op.name), n: cleanN(op.n) });
+  }
+  const q = positive(op.q), u = knownUnit(op.u);
+  const lot = op.lotId ? need(tx, 'lots', op.lotId) : null;
+  if (lot && op.foodId && lot.foodId && lot.foodId !== op.foodId) fail('bad_input', 'That stock is a different food.');
+  if (lot && usedUp(lot, d)) fail('expired', 'The use-by date of this stock has passed.');
+  const foodId = op.foodId || lot.foodId;
+  const food = foodId ? useFood(tx, foodId) : null;
+  let n, name;
+  if (lot?.kind === 'batch') {
+    if (u !== 'portion') fail('bad_unit', 'Cooked food is counted in portions.');
+    [n, name] = [timesN(lot.n, q), lot.name];
+  } else {
+    [n, name] = [nutrients(food, q, u), food ? food.name : lot.name];
+  }
+  const id = tx.newId();
+  const moveIds = lot ? [move(tx, lot.id, -lotAmount(food, lot, q, u), 'eat', id)] : [];
+  return tx.put('diary', { id, ...base, name, foodId: foodId || null, lotId: lot ? lot.id : null, q, u, n, moveIds, at: tx.now, up: tx.now });
+}
+
+const takenBy = (tx, entry) => r3(-entry.moveIds.reduce((s, id) => s + (get(tx.state.moves, id)?.q || 0), 0));
+
+// How much bigger the new amount is than the old one, judged by the entry's own units.
+function ratio(tx, entry, q, u) {
+  if (entry.q === null) fail('bad_input', 'This entry has no amount to change.');
+  if (u === entry.u) return q / entry.q;
+  const x = convert(findFood(tx.state, entry.foodId), q, u, entry.u);
+  return x === null ? fail('bad_unit', 'These units cannot be converted for this food.') : x / entry.q;
+}
+
+const itemUnit = (q, u) => (q === null ? null : knownUnit(u || 'pc'));
+const shopQty = q => (q === null || q === undefined ? null : positive(q));
+
+// Same food or name and amounts that can be added: both unknown, or units of one kind.
+function mergeTarget(tx, item) {
+  for (const old of Object.values(tx.state.shop)) {
+    if (old.checked || old.bought || !sameThing(old, item)) continue;
+    if (old.q === null && item.q === null) return { old, q: null };
+    if (old.q === null || item.q === null) continue;
+    const add = convert(null, item.q, item.u, old.u);
+    if (add !== null) return { old, q: r3(old.q + add) };
+  }
+  return null;
+}
+
+function addItem(tx, raw) {
+  const name = text(raw.name);
+  if (!name) fail('bad_input', 'A name is needed.');
+  const q = shopQty(raw.q);
+  const item = { name, foodId: raw.foodId || null, q, u: itemUnit(q, raw.u), aisle: text(raw.aisle), need: [...(raw.need || [])], src: raw.src === 'recipe' ? 'recipe' : 'me' };
+  const merge = mergeTarget(tx, item);
+  if (!merge) return tx.create('shop', { ...item, checked: false, bought: false }).id;
+  const { old } = merge;
+  return tx.update('shop', old, { q: merge.q, foodId: old.foodId || item.foodId, need: [...new Set([...old.need, ...item.need])] }).id;
+}
+
+// A smaller purchase leaves the rest on the list; anything else closes the item.
+function settleItem(tx, item, food, q, u) {
+  const got = item.q === null ? null : convert(food, q, u, item.u);
+  const rest = got === null ? 0 : r3(item.q - got);
+  tx.update('shop', item, rest > 0 ? { q: rest, checked: false } : { checked: true, bought: true });
+}
+
+function recipeRecord(r) {
+  const name = text(r?.name);
+  if (!name) fail('bad_input', 'A recipe needs a name.');
+  const optional = x => (isNum(x) && x >= 0 ? x : null);
+  return {
+    name, serves: r.serves === undefined || r.serves === null ? 1 : positive(r.serves),
+    active: optional(r.active), total: optional(r.total), keeps: optional(r.keeps),
+    tags: (r.tags || []).map(String),
+    ing: (r.ing || []).map(i => ({ n: text(i.n), q: isNum(i.q) && i.q > 0 ? i.q : null, u: unit(i.u) || i.u || null, aisle: text(i.aisle), foodId: i.foodId || null })),
+    steps: (r.steps || []).map(String), fav: !!r.fav, note: text(r.note)
+  };
+}
+
+// Takes one ingredient out of stock (only when a lot is named) and returns what it contributed.
+function useIngredient(tx, use, batchId) {
+  const lot = use.lotId ? need(tx, 'lots', use.lotId) : null;
+  const foodId = use.foodId || lot?.foodId;
+  const food = foodId ? useFood(tx, foodId) : null;
+  const q = use.q === null || use.q === undefined ? null : positive(use.q);
+  if (lot) {
+    if (usedUp(lot, tx.today)) fail('expired', 'The use-by date of this stock has passed.');
+    move(tx, lot.id, -lotAmount(food, lot, positive(q), knownUnit(use.u)), 'cook', batchId);
+    if (lot.kind === 'batch') return timesN(lot.n, q);
+  }
+  return nutrients(food, q, use.u);
+}
+
+const OPS = {
+  'food.save'(tx, { food }) {
+    if (!text(food?.name)) fail('bad_input', 'A food needs a name.');
+    const id = food.id || tx.newId();
+    const old = get(tx.state.foods, id);
+    tx.put('foods', {
+      kind: 'own', brand: '', code: null, src: { p: 'me', id, at: tx.now, url: null },
+      pack: null, serving: null, piece: null, allergens: null, edited: false, fav: false, aisle: '',
+      ...food, id, name: text(food.name), per: food.per === 'ml' ? 'ml' : 'g', n: cleanN(food.n),
+      at: old ? old.at : tx.now, up: tx.now
+    });
+    return { id };
+  },
+  'food.fav'(tx, { foodId, fav }) {
+    tx.update('foods', useFood(tx, foodId), { fav: !!fav });
+    return { id: foodId };
+  },
+  'food.del'(tx, { foodId }) {
+    need(tx, 'foods', foodId);
+    const sums = quantities(tx.state);
+    if (Object.values(tx.state.lots).some(l => l.foodId === foodId && sums.get(l.id) > 0)) fail('in_use', 'There is still stock of this food.');
+    tx.remove('foods', foodId);
+    return { id: foodId };
+  },
+  'diary.add'(tx, op) {
+    return { id: addEntry(tx, op).id };
+  },
+  'diary.edit'(tx, op) {
+    const entry = need(tx, 'diary', op.entryId);
+    const patch = {};
+    if (op.d !== undefined) patch.d = needDate(op.d);
+    if (op.meal !== undefined) patch.meal = meal(op.meal);
+    if (op.note !== undefined) patch.note = text(op.note);
+    if (op.q !== undefined || op.u !== undefined) {
+      const q = positive(op.q ?? entry.q), u = op.u === undefined ? entry.u : knownUnit(op.u);
+      const factor = ratio(tx, entry, q, u);
+      Object.assign(patch, { q, u, n: timesN(entry.n, factor) });
+      if (entry.lotId) {
+        const taken = takenBy(tx, entry);
+        const back = r3(taken - taken * factor);
+        const id = move(tx, entry.lotId, back, back > 0 ? 'undo' : 'eat', entry.id);
+        if (id) patch.moveIds = [...entry.moveIds, id];
+      }
+    }
+    tx.update('diary', entry, patch);
+    return { id: entry.id };
+  },
+  'diary.del'(tx, { entryId }) {
+    const entry = need(tx, 'diary', entryId);
+    if (entry.lotId) move(tx, entry.lotId, takenBy(tx, entry), 'undo', entry.id);
+    tx.remove('diary', entryId);
+    return { id: entryId };
+  },
+  'diary.copy'(tx, op) {
+    const d = needDate(op.d);
+    const ids = (op.entryIds || []).map(entryId => {
+      const { id, at, up, ...rest } = need(tx, 'diary', entryId);
+      return tx.create('diary', { ...rest, d, meal: op.meal ? meal(op.meal) : rest.meal, lotId: null, moveIds: [] }).id;
+    });
+    return { ids };
+  },
+  'lot.add'(tx, op) {
+    const food = useFood(tx, op.foodId);
+    return { id: addStock(tx, food, food.name, op, op).id };
+  },
+  'lot.edit'(tx, op) {
+    const lot = need(tx, 'lots', op.lotId);
+    const patch = {};
+    if (op.loc !== undefined) {
+      patch.loc = place(op.loc);
+      patch.frozen = patch.loc === 'freezer' ? lot.frozen || tx.today : null;
+    }
+    if (op.date !== undefined) patch.date = lotDate(op.date);
+    if (op.opened !== undefined) patch.opened = op.opened;
+    tx.update('lots', lot, patch);
+    return { id: lot.id };
+  },
+  'lot.set'(tx, { lotId, q, why = 'correct' }) {
+    need(tx, 'lots', lotId);
+    if (!['correct', 'waste'].includes(why)) fail('bad_input', 'Unknown reason.');
+    if (!isNum(q) || q < 0) fail('bad_quantity', 'The amount cannot be negative.');
+    const delta = r3(q - lotQty(tx.state, lotId));
+    if (why === 'waste' && delta > 0) fail('bad_quantity', 'Throwing away cannot add stock.');
+    move(tx, lotId, delta, why, lotId);
+    return { id: lotId };
+  },
+  'lot.split'(tx, op) {
+    const lot = need(tx, 'lots', op.lotId);
+    const q = positive(op.q), loc = place(op.loc);
+    const { id, at, up, ...rest } = lot;
+    move(tx, lot.id, -q, 'split', lot.id);
+    const part = newLot(tx, {
+      ...rest, loc, date: op.date ? lotDate(op.date) : lot.date,
+      frozen: loc === 'freezer' ? lot.frozen || tx.today : null
+    }, q, 'split', lot.id);
+    return { id: part.id };
+  },
+  'recipe.save'(tx, { recipe }) {
+    const fields = recipeRecord(recipe);
+    const id = recipe.id || tx.newId();
+    const old = get(tx.state.recipes, id);
+    tx.put('recipes', { id, ...fields, at: old ? old.at : tx.now, up: tx.now });
+    return { id };
+  },
+  'recipe.del'(tx, { recipeId }) {
+    need(tx, 'recipes', recipeId);
+    tx.remove('recipes', recipeId);
+    return { id: recipeId };
+  },
+  'recipe.cook'(tx, op) {
+    const recipe = need(tx, 'recipes', op.recipeId);
+    const portions = positive(op.portions);
+    const loc = place(op.loc || 'fridge');
+    const batchId = tx.newId();
+    const sum = sumN((op.uses || []).filter(u => u.q !== 0).map(u => useIngredient(tx, u, batchId)));
+    const partial = divideSum(sum, portions);
+    const n = mapN(k => (partial[k].total && partial[k].known === partial[k].total ? partial[k].v : null));
+    tx.put('lots', {
+      id: batchId, kind: 'batch', foodId: null, recipeId: recipe.id, name: recipe.name, unit: 'portion', loc,
+      date: lotDate(op.date), bought: null, opened: null, cooked: tx.today,
+      frozen: loc === 'freezer' ? tx.today : null, n, partial, at: tx.now, up: tx.now
+    });
+    move(tx, batchId, portions, 'cook', batchId);
+    const entry = op.eat && op.eat.portions
+      ? addEntry(tx, { d: op.eat.d, meal: op.eat.meal, lotId: batchId, q: op.eat.portions, u: 'portion' })
+      : null;
+    return { id: batchId, entryId: entry ? entry.id : null };
+  },
+  'shop.add'(tx, { items }) {
+    return { ids: (items || []).map(item => addItem(tx, item)) };
+  },
+  'shop.edit'(tx, op) {
+    const item = need(tx, 'shop', op.itemId);
+    const patch = {};
+    for (const key of ['name', 'aisle']) if (op[key] !== undefined) patch[key] = text(op[key]);
+    if (patch.name === '') fail('bad_input', 'A name is needed.');
+    if (op.foodId !== undefined) patch.foodId = op.foodId;
+    if (op.q !== undefined || op.u !== undefined) {
+      patch.q = shopQty(op.q === undefined ? item.q : op.q);
+      patch.u = itemUnit(patch.q, op.u === undefined ? item.u : op.u);
+    }
+    tx.update('shop', item, patch);
+    return { id: item.id };
+  },
+  'shop.check'(tx, { itemId, checked }) {
+    tx.update('shop', need(tx, 'shop', itemId), { checked: !!checked });
+    return { id: itemId };
+  },
+  'shop.buy'(tx, op) {
+    const item = op.itemId ? need(tx, 'shop', op.itemId) : null;
+    const foodId = op.foodId || item?.foodId || null;
+    const food = foodId ? useFood(tx, foodId) : null;
+    const name = text(op.name) || item?.name || food?.name || fail('bad_input', 'A name is needed.');
+    const q = positive(op.q), u = knownUnit(op.u);
+    const cents = op.cents ?? null;
+    if (cents !== null && !(Number.isInteger(cents) && cents >= 0)) fail('bad_input', 'A price is a whole number of cents.');
+    const d = needDate(op.d);
+    const buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
+    if (item) settleItem(tx, item, food, q, u);
+    const lot = op.stock ? addStock(tx, food, name, op, { ...op.stock, bought: d }) : null;
+    return { id: buy.id, lotId: lot ? lot.id : null };
+  },
+  'shop.del'(tx, { itemId }) {
+    need(tx, 'shop', itemId);
+    tx.remove('shop', itemId);
+    return { id: itemId };
+  },
+  'shop.clear'(tx) {
+    const ids = Object.values(tx.state.shop).filter(i => i.bought).map(i => i.id);
+    for (const id of ids) tx.remove('shop', id);
+    return { ids };
+  },
+  'profile.save'(tx, { profile }) {
+    if (!isObj(profile)) fail('bad_input', 'A profile is needed.');
+    const old = tx.state.profile;
+    const next = { ...old, ...profile, up: tx.now };
+    if (profile.targets) {
+      // only typed targets exist: null removes one
+      next.targets = { ...old.targets, ...profile.targets };
+      for (const [k, v] of Object.entries(next.targets)) if (v === null) delete next.targets[k];
+    }
+    tx.state.profile = next;
+    return {};
+  },
+  'hint.dismiss'(tx, { key, until }) {
+    if (!text(key)) fail('bad_input', 'A hint key is needed.');
+    const old = get(tx.state.hints, key);
+    tx.put('hints', { id: key, until: until ?? null, at: old ? old.at : tx.now, up: tx.now });
+    return { id: key };
+  }
+};
+
+function apply(state, op, now) {
+  if (!isObj(op) || typeof op.id !== 'string' || !op.id || !has(OPS, op.t)) fail('bad_input', 'Unknown operation.');
+  if (!isNum(now)) fail('bad_input', 'now (ms) is needed.');
+  if (state.done.includes(op.id)) return { state, result: { repeat: true } };
+  const tx = draft(state, op, now);
+  const result = OPS[op.t](tx, op);
+  tx.state.done = [...state.done, op.id].slice(-300);
+  tx.state.rev = state.rev + 1;
+  return { state: tx.state, result };
+}
+
+/* ---------- diary reads ---------- */
+
+function day(state, d) {
+  const entries = Object.values(state.diary).filter(e => e.d === d).sort((a, b) => a.at - b.at);
+  const meals = Object.fromEntries(MEALS.map(m => [m, entries.filter(e => e.meal === m)]));
+  return { d, logged: entries.length > 0, meals, sum: sumN(entries.map(e => e.n)) };
+}
+
+function days(state, from, to) {
+  const list = [];
+  for (let d = needDate(from); d <= needDate(to); d = addDays(d, 1)) list.push(day(state, d));
+  return list;
+}
+
+// avg is per logged day, over the known values only (known < total means "at least").
+function week(state, mondayYmd) {
+  const end = addDays(needDate(mondayYmd), 6);
+  const inWeek = d => d >= mondayYmd && d <= end;
+  const entries = Object.values(state.diary).filter(e => inWeek(e.d));
+  const loggedDays = new Set(entries.map(e => e.d)).size;
+  const buys = Object.values(state.buys).filter(b => inWeek(b.d));
+  const moves = Object.values(state.moves);
+  const cooked = moves.filter(m => m.why === 'cook' && m.q > 0 && inWeek(state.lots[m.lotId]?.cooked)).length;
+  const wasted = moves.filter(m => m.why === 'waste' && inWeek(ymd(m.at))).map(m => {
+    const lot = state.lots[m.lotId];
+    return { lotId: m.lotId, name: lot.name, q: -m.q, u: lot.unit, d: ymd(m.at) };
+  });
+  return {
+    loggedDays, avg: divideSum(sumN(entries.map(e => e.n)), loggedDays || 1), cooked,
+    spentCents: buys.reduce((s, b) => s + (b.cents || 0), 0),
+    buysWithoutPrice: buys.filter(b => b.cents === null).length, wasted
+  };
+}
+
+/* ---------- recipes ---------- */
+
+function scale(recipe, portions) {
+  const factor = positive(portions) / (recipe.serves || 1);
+  return { ...recipe, serves: portions, ing: recipe.ing.map(i => ({ ...i, q: i.q === null ? null : r3(i.q * factor) })) };
+}
+
+function recipeN(state, recipe) {
+  const sum = sumN(recipe.ing.map(i => nutrients(findFood(state, i.foodId), i.q, i.u)));
+  return { perPortion: divideSum(sum, recipe.serves || 1) };
+}
+
+function missingOne(state, ing, today) {
+  const lots = matching(state, { foodId: ing.foodId, name: ing.n }, today);
+  const u = ing.q === null ? null : unit(ing.u || 'pc');
+  if (!u) return { ing, need: null, have: null, short: null, status: 'unknown' };
+  const needed = { q: ing.q, u };
+  const have = total(lots, findFood(state, ing.foodId), u);
+  if (lots.length && !have.count) return { ing, need: needed, have: null, short: null, status: 'unknown' };
+  const short = r3(ing.q - have.q);
+  return {
+    ing, need: needed, have: { q: have.q, u }, short: short > 0 ? { q: short, u } : null,
+    status: short <= 0 ? 'have' : have.q > 0 ? 'part' : 'none'
+  };
+}
+
+const missing = (state, recipe, portions, today) => scale(recipe, portions).ing.map(i => missingOne(state, i, today));
+
+// German words for the allergen tags Open Food Facts uses, so that "Milch" also excludes "milk".
+const ALLERGEN_DE = {
+  milch: 'milk', laktose: 'milk', ei: 'eggs', eier: 'eggs', weizen: 'gluten', 'nüsse': 'nuts', 'erdnüsse': 'peanuts',
+  erdnuss: 'peanuts', soja: 'soybeans', fisch: 'fish', sellerie: 'celery', senf: 'mustard', sesam: 'sesame',
+  krebstiere: 'crustaceans', weichtiere: 'molluscs', lupine: 'lupin', sulfite: 'sulphites'
+};
+
+// Short words must match a whole word ("ei" is not in "Reis"); longer ones may sit inside a compound.
+function mentions(hay, word) {
+  const h = norm(hay);
+  return word.length > 3 ? h.includes(word) : h.split(/[^a-z0-9]+/).some(w => w === word || w === word + 's');
+}
+
+function avoidance(state, recipe) {
+  const words = (state.profile.avoid || []).filter(w => norm(w));
+  if (!words.length) return { excluded: false, note: null };
+  const terms = words.flatMap(w => [norm(w), get(ALLERGEN_DE, w.trim().toLowerCase())].filter(Boolean).map(norm));
+  const unknown = [];
+  const hays = [recipe.name];
+  for (const ing of recipe.ing) {
+    const food = findFood(state, ing.foodId);
+    hays.push(ing.n, food?.name || '', food?.de || '', ...(food?.allergens || []));
+    if (!food || !food.allergens) unknown.push(ing.n);
+  }
+  return {
+    excluded: terms.some(t => hays.some(h => mentions(h, t))),
+    note: unknown.length ? `Allergens unknown for: ${unknown.join(', ')}` : null
+  };
+}
+
+// Returns [{recipe, missing, all, soon, note}], best first.
+function suggest(state, today, { maxMin } = {}) {
+  const soonLots = stock(state, today).filter(s => s.state === 'soon' || s.state === 'check');
+  return Object.values(state.recipes)
+    .filter(r => !(maxMin && r.total > maxMin))
+    .map(recipe => {
+      const { excluded, note } = avoidance(state, recipe);
+      if (excluded) return null;
+      const rows = missing(state, recipe, recipe.serves, today);
+      const soon = recipe.ing.filter(i => soonLots.some(s => sameThing({ foodId: i.foodId, name: i.n }, s.lot))).length;
+      return { recipe, missing: rows, all: rows.length > 0 && rows.every(m => m.status === 'have'), soon, note };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.all - a.all || b.soon - a.soon ||
+      (a.recipe.total ?? 1e9) - (b.recipe.total ?? 1e9) || a.recipe.name.localeCompare(b.recipe.name));
+}
+
+/* ---------- shopping text and hints ---------- */
+
+function shopText(state) {
+  const aisles = new Map();
+  for (const i of Object.values(state.shop).filter(i => !i.checked && !i.bought)) {
+    const aisle = i.aisle || 'Other';
+    const amount = i.q === null ? '' : ` ${fmt(i.q)} ${i.u}`;
+    aisles.set(aisle, [...(aisles.get(aisle) || []), `- ${i.name}${amount}`]);
+  }
+  return [...aisles].sort((a, b) => a[0].localeCompare(b[0])).map(([a, lines]) => `${a}\n${lines.join('\n')}`).join('\n\n');
+}
+
+const dayNumber = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d) / 864e5; };
+const daysSince = (ms, today) => dayNumber(today) - dayNumber(ymd(ms));
+const names = list => [...new Set(list.map(s => s.lot.name))].join(', ');
+
+// Uses profile.cookPerWeek (the user's own number) and profile.backupAt (ms of the last export).
+function hints(state, today) {
+  const inStock = stock(state, today);
+  const out = [];
+  const add = (key, text, action) => out.push({ key, kind: key, text, action });
+  const blocked = inStock.filter(s => s.state === 'blocked');
+  if (blocked.length) add('blocked', `Use-by date passed: ${names(blocked)}`, 'review');
+  const soon = inStock.filter(s => s.state === 'soon' || s.state === 'check');
+  if (soon.length) add('soon', `Check the date: ${names(soon)}`, 'review');
+  const portions = inStock.filter(s => s.lot.kind === 'batch' && s.state !== 'blocked');
+  if (portions.length) add('portions', `Cooked portions in stock: ${names(portions)}`, 'portions');
+  const records = [...TABLES.filter(t => t !== 'hints').flatMap(t => Object.values(state[t]))];
+  const since = state.profile.backupAt || Math.min(...records.map(r => r.at).filter(Boolean));
+  if (records.length && Number.isFinite(since) && daysSince(since, today) >= 14) add('backup', 'No backup for two weeks or more.', 'backup');
+  const lastMove = Math.max(...Object.values(state.moves).map(m => m.at));
+  if (inStock.length && daysSince(lastMove, today) >= 21) add('pantry', 'The pantry has not been updated for three weeks.', 'pantry');
+  const goal = state.profile.cookPerWeek;
+  const done = week(state, monday(today)).cooked;
+  if (goal > 0 && Object.keys(state.recipes).length && done < goal) add('rhythm', `Cooked ${done} of your ${goal} times this week.`, 'recipes');
+  // a dismissed hint stays away until the day given
+  const hidden = key => {
+    const until = state.hints[key]?.until;
+    return !!until && today < (isNum(until) ? ymd(until) : until);
+  };
+  return out.filter(h => !hidden(h.key)).slice(0, 4);
+}
+
+/* ---------- backup and merge ---------- */
+
+const exportData = (state, now) => ({ app: 'KogsNutrition', v: 1, at: now, state });
+
+const isN = n => isObj(n) && NKEYS.every(k => n[k] === null || n[k] === undefined || (isNum(n[k]) && n[k] >= 0));
+const isStr = x => typeof x === 'string';
+const strOrNull = x => x === null || x === undefined || isStr(x);
+const VALID = {
+  foods: r => isStr(r.name) && (r.per === 'g' || r.per === 'ml') && isN(r.n),
+  diary: r => isStr(r.name) && isYmd(r.d) && MEALS.includes(r.meal) && isN(r.n) && Array.isArray(r.moveIds) && strOrNull(r.lotId),
+  lots: r => isStr(r.name) && LOT_UNITS.includes(r.unit) && isObj(r.date) && (r.date.d === null || isYmd(r.date.d)),
+  recipes: r => isStr(r.name) && Array.isArray(r.ing) && r.ing.every(isObj) && Array.isArray(r.steps),
+  shop: r => isStr(r.name) && Array.isArray(r.need) && (r.q === null || isNum(r.q)),
+  buys: r => isStr(r.name) && isYmd(r.d) && (r.cents === null || Number.isInteger(r.cents)) && isNum(r.q),
+  hints: () => true,
+  moves: r => isStr(r.lotId) && isNum(r.q) && WHY.includes(r.why)
+};
+
+function checkFile(file) {
+  const bad = () => fail('bad_input', 'This is not a valid KogsNutrition backup.');
+  if (isStr(file)) { try { file = JSON.parse(file); } catch { bad(); } }
+  if (!isObj(file) || file.app !== 'KogsNutrition' || file.v !== 1 || !isObj(file.state)) bad();
+  const s = file.state;
+  for (const [name, valid] of Object.entries(VALID)) {
+    if (!isObj(s[name])) bad();
+    for (const [id, r] of Object.entries(s[name])) {
+      if (id === '__proto__' || !isObj(r) || r.id !== id || !isNum(r.at) || !isNum(r.up) || !valid(r)) bad();
+    }
+  }
+  if (!isObj(s.tomb) || !Object.entries(s.tomb).every(([id, ms]) => id !== '__proto__' && isNum(ms))) bad();
+  if (!isObj(s.profile) || !Array.isArray(s.done) || !s.done.every(isStr)) bad();
+  return s;
+}
+
+// Two devices can each change the same diary entry or use the same stock. All moves are kept, so afterwards
+// each entry's moves must add up to what the winning entry says, and no lot may be below zero.
+function repairStock(merged) {
+  const fixed = new Set();
+  const fix = (lotId, q, ref) => {
+    const own = Object.values(merged.moves).filter(m => m.lotId === lotId);
+    const id = `fix:${lotId}:${own.length}`;
+    const at = Math.max(...own.map(m => m.at));
+    merged.moves[id] = { id, lotId, q: r3(q), why: 'correct', ref, at, up: at };
+    fixed.add(lotId);
+  };
+  const net = new Map();
+  for (const m of Object.values(merged.moves)) {
+    if (!has(merged.diary, m.ref) && !has(merged.tomb, m.ref)) continue;
+    const key = JSON.stringify([m.ref, m.lotId]);
+    net.set(key, (net.get(key) || 0) + m.q);
+  }
+  for (const [key, sum] of net) {
+    const [ref, lotId] = JSON.parse(key);
+    const own = (get(merged.diary, ref)?.moveIds || []).map(id => get(merged.moves, id)).filter(m => m?.lotId === lotId);
+    const off = r3(own.reduce((s, m) => s + m.q, 0) - sum);
+    if (off) fix(lotId, off, ref);
+  }
+  for (const lotId of Object.keys(merged.lots)) {
+    const q = lotQty(merged, lotId);
+    if (q < 0) fix(lotId, -q, lotId);
+  }
+  return fixed;
+}
+
+function mergeData(state, file) {
+  const other = checkFile(file);
+  const merged = { ...state, tomb: { ...state.tomb }, moves: { ...state.moves } };
+  const counts = { added: 0, changed: 0, removed: 0 };
+  for (const [id, ms] of Object.entries(other.tomb)) merged.tomb[id] = Math.max(ms, get(merged.tomb, id) || 0);
+  const deleted = r => has(merged.tomb, r.id) && merged.tomb[r.id] >= r.up;
+
+  for (const name of TABLES) {
+    const table = { ...state[name] };
+    for (const [id, theirs] of Object.entries(other[name])) {
+      const mine = get(table, id);
+      if (deleted(theirs) || (mine && theirs.up <= mine.up)) continue;
+      table[id] = theirs;
+      counts[mine ? 'changed' : 'added']++;
+    }
+    for (const r of Object.values(table)) {
+      if (!deleted(r)) continue;
+      delete table[r.id];
+      if (has(state[name], r.id)) counts.removed++;
+    }
+    merged[name] = table;
+  }
+
+  const touched = new Set();
+  for (const [id, m] of Object.entries(other.moves)) {
+    if (has(merged.moves, id)) continue;
+    if (!has(merged.lots, m.lotId)) fail('bad_input', 'The backup has stock changes without their stock.');
+    merged.moves[id] = m;
+    touched.add(m.lotId);
+  }
+  for (const lotId of repairStock(merged)) touched.add(lotId);
+  for (const lotId of touched) if (has(state.lots, lotId) && merged.lots[lotId] === state.lots[lotId]) counts.changed++;
+
+  const newProfile = (other.profile.up || 0) > (state.profile.up || 0);
+  if (newProfile) { merged.profile = other.profile; counts.changed++; }
+
+  const moved = Object.keys(merged.moves).length !== Object.keys(state.moves).length;
+  const buried = Object.entries(merged.tomb).some(([id, ms]) => state.tomb[id] !== ms);
+  if (!moved && !buried && !counts.added && !counts.changed && !counts.removed) return { state, ...counts };
+  merged.done = [...new Set([...other.done, ...state.done])].slice(-300);
+  merged.rev = state.rev + 1;
+  return { state: merged, ...counts };
+}
+
+/* ---------- exchange with KogsKalender ---------- */
+
+// Accepts an array, an {id: recipe} map, or a wrapper {_mr_: …}. Returns recipes ready for recipe.save.
+function recipesFromKalender(json) {
+  let data = json;
+  if (isStr(data)) { try { data = JSON.parse(data); } catch { fail('bad_input', 'Not a JSON file.'); } }
+  if (isObj(data) && data._mr_) data = data._mr_;
+  const list = Array.isArray(data) ? data.map(r => [r?.id, r]) : isObj(data) ? Object.entries(data) : fail('bad_input', 'No recipes found.');
+  return list.map(([id, r]) => {
+    if (!isObj(r) || (r.ing !== undefined && !(Array.isArray(r.ing) && r.ing.every(isObj)))) fail('bad_input', 'No recipes found.');
+    const steps = isStr(r.steps) ? r.steps.split('\n').map(text).filter(Boolean) : r.steps;
+    if (steps !== undefined && steps !== null && !Array.isArray(steps)) fail('bad_input', 'No recipes found.');
+    const ing = (r.ing || []).map(i => ({ ...i, q: parseNum(i.q) }));
+    const record = recipeRecord({ ...r, ing, steps, serves: parseNum(r.serves) || 1, tags: Array.isArray(r.tags) ? r.tags : [] });
+    return r.id || (!Array.isArray(data) && id) ? { id: r.id || id, ...record } : record;
+  });
+}
+
+// KogsKalender keeps the steps as one text and counts pieces in "pcs".
+const recipesToKalender = state => Object.fromEntries(Object.values(state.recipes).map(({ at, up, ...r }) =>
+  [r.id, { ...r, steps: r.steps.join('\n'), ing: r.ing.map(i => ({ ...i, u: unit(i.u) === 'pc' ? 'pcs' : i.u })) }]));
+
+const KN = {
+  NKEYS, MEALS, LOCS, KNError,
+  parseNum, fmt, unit, parseQty, toBase, nutrients, sumN,
+  checkCode, gtin14, sameCode,
+  fromOff, genericFoods, searchLocal,
+  apply, stock, lotQty, available, pickLots,
+  day, days, week,
+  scale, recipeN, missing, suggest, shopText, hints,
+  ymd, addDays, monday,
+  exportData, mergeData, recipesFromKalender, recipesToKalender
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = KN; else root.KN = KN;
+})(typeof self !== 'undefined' ? self : this);

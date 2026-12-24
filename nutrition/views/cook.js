@@ -1,0 +1,112 @@
+// Cook: recipes ranked by what is at home, one recipe, and its editor.
+(function(){'use strict';
+const {h,icon,sheet,run,closeAll,Views,go,uid}=App;
+const {btn,txt,ib,row,panel,field,input,choice,stepper,label}=P;
+const enc=encodeURIComponent;
+let maxMin,portions={},draft=null;
+const DRAFT='kogsnutrition-recipe-draft';
+const UNITS=[['g','g'],['kg','kg'],['ml','ml'],['l','l'],['pc','pc'],['pack','pack'],['tbsp','tbsp'],['tsp','tsp']];
+
+const short=r=>r.missing.filter(m=>['none','part'].includes(m.status)).length;
+function stateWord(r){
+  if(!r.missing.length)return '';
+  const n=short(r),u=r.missing.filter(m=>m.status==='unknown').length;
+  return n?`${n} missing`:u?`${u} to check`:'all there';
+}
+const time=r=>r.total?r.total>=60?`${Math.floor(r.total/60)} h${r.total%60?` ${r.total%60} min`:''}`:`${r.total} min`:null;
+function listPanels(on){
+  const all=Object.values(P.st().recipes);
+  if(!all.length)return [panel(null,P.empty('No recipes yet. Write one down, or bring them over from KogsKalender.',h('a',{class:'btn main',href:'#cook/new'},'New recipe'),h('a',{class:'btn',href:'#more/recipes'},'Import recipes')))];
+  const rec=r=>row({title:r.recipe.name,sub:[time(r.recipe),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')||P.qty(r.recipe.serves,'portion'),fig:h('span',{class:'fig soft'},stateWord(r)),href:'#cook/'+enc(r.recipe.id),key:'r-'+r.recipe.id});
+  const ok=KN.suggest(P.st(),App.today(),{}),show=ok.filter(r=>!maxMin||r.recipe.total&&r.recipe.total<=maxMin),slow=ok.length-show.length;
+  const out=all.filter(r=>!ok.some(x=>x.recipe.id===r.id));
+  const c=choice({label:'Time',hide:true,cls:'tabs onpanel',value:maxMin,options:[[0,'Any time'],[20,'20 min'],[40,'40 min'],[60,'1 hour']],onchange:v=>{maxMin=v;App.redraw()}});
+  return [c.el,panel(null,show.length?show.map(rec):h('div',{class:'pbody'},h('p',{class:'soft'},'No recipe fits this time.')),slow&&h('p',{class:'pfoot'},`${slow} ${P.plural(slow,'recipe')} longer or without a time`)),
+    out.length>0&&panel({title:'Not suggested'},out.map(r=>row({title:r.name,sub:'Contains something you avoid',href:'#cook/'+enc(r.id),key:'r-'+r.id})))];
+}
+const MARK={have:['check','At home'],part:['minus','Not enough'],none:['close','Missing'],unknown:['minus','Not clear']};
+function detail(r,title){
+  const n=portions[r.id]??r.serves,today=App.today(),miss=KN.missing(P.st(),r,n,today),val=KN.recipeN(P.st(),r).perPortion;
+  const lack=miss.filter(m=>m.short||m.status==='none');
+  const sp=stepper({value:n,label:'portions',onchange:v=>{portions[r.id]=v;App.redraw()}});
+  sp.el.querySelectorAll('button').forEach((b,i)=>b.dataset.k='pn'+i);
+  const sub=m=>m.status==='have'?`At home: ${P.qty(m.have.q,m.have.u)}`:m.status==='part'?`At home: ${P.qty(m.have.q,m.have.u)}, ${P.qty(m.short.q,m.short.u)} missing`:m.status==='none'?'Not at home':m.need?'At home, but counted in another unit, please check':'No amount given';
+  const rated=KN.suggest(P.st(),today,{}).find(x=>x.recipe.id===r.id);
+  const avoid=(P.prof().avoid||[]).length;
+  return [
+    panel(title&&{title},h('div',{class:'pbody stack'},
+      h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
+      avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
+      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),
+        btn('Put missing on the list',()=>run({t:'shop.add',items:lack.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:(m.short||m.need)?.q??null,u:(m.short||m.need)?.u||'pc',aisle:m.ing.aisle||P.food(m.ing.foodId)?.aisle||'',need:[r.name],src:'recipe'}))},{say:`${lack.length} on the shopping list`}),'',{disabled:!lack.length})))),
+    panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
+      return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
+    P.track()!=='none'&&r.ing.length>0&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
+    r.steps.length>0&&panel({title:'Steps'},h('ol',{class:'pbody steps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
+    r.note&&panel({title:'Note'},h('div',{class:'pbody'},h('p',null,r.note)))].filter(Boolean);
+}
+Views.cook={
+  render(id,mode){
+    maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,40,60].includes(maxMin))maxMin=0;
+    if(id==='new'||mode==='edit')return editor(id);
+    const all=P.st().recipes,r=id?all[id]:null;
+    const plus=h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'));
+    if(!r){
+      const first=KN.suggest(P.st(),App.today(),{maxMin:maxMin||undefined})[0]?.recipe;
+      return{title:'Cook',actions:[plus],body:h('div',{class:'cols c12'},h('div',{class:'stack'},id?h('p',{class:'soft'},'This recipe no longer exists.'):null,listPanels()),first&&h('div',{class:'stack onlywide'},detail(first,first.name)))};
+    }
+    return{title:r.name,plain:true,head:[h('a',{class:'ib',href:'#cook','aria-label':'Back to the recipes'},icon('left')),h('h1',null,r.name)],
+      actions:[ib('star',r.fav?'Remove from favourites':'Add to favourites',()=>run({t:'recipe.save',recipe:{...r,fav:!r.fav}}),{key:'fav','aria-pressed':String(r.fav)}),h('a',{class:'txt',href:`#cook/${enc(r.id)}/edit`},'Edit')],
+      body:h('div',{class:'cols c12'},h('div',{class:'stack onlywide'},listPanels(r.id)),h('div',{class:'stack'},detail(r)))};
+  },
+  enter(id,mode){if(mode==='go'&&P.st().recipes[id])Cooking.start(P.st().recipes[id],portions[id]??P.st().recipes[id].serves);else Cooking.stop()},
+  update(){if(!document.querySelector('.editor'))App.redraw()},
+  leave(){Cooking.stop()}
+};
+
+// ---- editor: the draft survives a trip to the scanner and a reload ----
+const keep=()=>{try{sessionStorage.setItem(DRAFT,JSON.stringify(draft))}catch{}};
+const drop=()=>{draft=null;try{sessionStorage.removeItem(DRAFT)}catch{}};
+function editor(id){
+  const src=P.st().recipes[id];
+  if(!draft)try{draft=JSON.parse(sessionStorage.getItem(DRAFT))}catch{}
+  if(!draft||draft.key!==id){
+    const def=P.num(P.prof().batch)||P.num(P.prof().household)||2;
+    draft={key:id,r:src?structuredClone(src):{name:'',serves:def,active:null,total:null,keeps:null,tags:[],ing:[],steps:[],fav:false,note:''}};
+  }
+  const r=draft.r,back=src?'#cook/'+enc(id):'#cook';
+  const err=h('p',{class:'bad',role:'alert'});
+  const numField=(k,t,unit)=>{const x=P.numIn(r[k],unit,{oninput:e=>{r[k]=KN.parseNum(e.target.value);keep()}});return field(t,x,k==='serves'?'':'optional')};
+  const name=input({value:r.name,autocapitalize:'sentences',oninput:()=>{r.name=name.value;keep()}});
+  const ings=h('div',{class:'ings'});
+  const push=i=>{r.ing.push(i);keep();drawIng()};
+  const fromFood=(f,q=null,u=null)=>({n:f.name,q,u:u==='portion'?f.per:u||f.per,aisle:f.aisle||'',foodId:f.id});
+  function drawIng(focus){
+    ings.replaceChildren(...r.ing.map((i,x)=>{
+      const f=P.food(i.foodId),nm=input({value:i.n,placeholder:'Ingredient','aria-label':`Ingredient ${x+1}`,oninput:()=>{i.n=nm.value;keep()}});
+      const q=input({class:'in num',inputmode:'decimal',value:i.q==null?'':KN.fmt(i.q,3),placeholder:'–','aria-label':'Amount of '+(i.n||'ingredient '+(x+1)),oninput:()=>{i.q=KN.parseNum(q.value);keep()}});
+      const u=h('select',{class:'in','aria-label':'Unit',onchange:()=>{i.u=u.value;keep()}},(UNITS.some(y=>y[0]===i.u)||!i.u?UNITS:[...UNITS,[i.u,i.u]]).map(([v,t])=>h('option',{value:v},t)));u.value=i.u||(i.u='pc');
+      return h('div',{class:'ing'},nm,ib('close','Remove '+(i.n||'ingredient'),()=>{r.ing.splice(x,1);keep();drawIng()}),h('div',{class:'ingq'},q,u,
+        h('button',{type:'button',class:'txt',onclick:()=>Food.pickFood('Link “'+(i.n||'ingredient')+'” to a food',f=>{i.foodId=f.id;if(!i.n)i.n=f.name;if(!i.aisle)i.aisle=f.aisle||'';keep();drawIng()})},f?h('span',{class:'linked'},'Values: '+f.name):'Link a food')));
+    }));
+    if(focus)ings.lastElementChild?.querySelector('input')?.focus();
+  }
+  drawIng();
+  const steps=h('textarea',{class:'in',rows:7,oninput:()=>{r.steps=steps.value.split('\n').map(s=>s.trim()).filter(Boolean);keep()}});steps.value=r.steps.join('\n');
+  const note=h('textarea',{class:'in',rows:2,oninput:()=>{r.note=note.value;keep()}});note.value=r.note||'';
+  const save=()=>{
+    if(!r.name.trim()){err.textContent='Enter a name.';name.focus();return}
+    if(!(r.serves>0)){err.textContent='Enter how many portions the recipe makes.';return}
+    const x=run({t:'recipe.save',recipe:{...r,ing:r.ing.filter(i=>i.n.trim())}},{say:'Recipe saved'});
+    if(x){drop();go('#cook/'+enc(x.id))}
+  };
+  return{title:src?'Edit recipe':'New recipe',plain:true,head:[h('button',{type:'button',class:'ib','aria-label':'Leave without saving',onclick:()=>{drop();go(back)}},icon('left')),h('h1',null,src?'Edit recipe':'New recipe')],
+    actions:[btn('Save',save,'main small')],
+    body:h('div',{class:'cols c2 editor'},
+      h('div',{class:'stack'},err,panel(null,h('div',{class:'pbody stack'},field('Name',name),h('div',{class:'two'},numField('serves','Makes','portions'),numField('total','Time in total','min'),numField('active','Work','min'),numField('keeps','Keeps in the fridge','days')))),
+        panel({title:'Ingredients'},h('div',{class:'pbody stack'},ings,h('div',{class:'btns three'},btn('Add by name',()=>{push({n:'',q:null,u:'g',aisle:'',foodId:null});drawIng(true)}),btn('Find a food',()=>Food.pickFood('Add an ingredient',f=>push(fromFood(f)))),
+          h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={label:'Adding to '+(r.name||'the recipe'),back:location.hash,recipe:(f,q,u)=>{r.ing.push(fromFood(f,q,u));keep();App.redraw()}};go('#scan')}},'Scan'))))),
+      h('div',{class:'stack'},panel(null,h('div',{class:'pbody stack'},field('Steps',steps,'one per line; “15 min” becomes a timer'),field('Note',note,'optional'))),
+        src&&h('div',{class:'btns'},btn('Delete this recipe',()=>{if(run({t:'recipe.del',recipeId:id},{say:r.name+' deleted'})){drop();go('#cook')}},'red'))))};
+}
+})();
