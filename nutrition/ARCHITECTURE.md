@@ -74,3 +74,31 @@ Units: `g kg dag ml cl dl l tbsp(15 ml) tsp(5 ml) pc pack portion`; German input
 - Search `https://search.openfoodfacts.org/search?q=<text + ' countries:"en:austria"'>&page_size=20&langs=de,en&fields=…` (verified). Response `hits:[{code,brands:["xx:clever"],quantity,nutriments,product_name,product_name_de}]`. Strip quotes/colons and other query syntax from the user's text. Zero hits → once more without the country. Only on submit, never per keystroke.
 - Own limits below the official ones (15 products, 10 searches a minute): 12 and 8. Same request in flight is shared. Hits are cached 7 days (max 200), confirmed misses 24 h. No custom headers (would cause a preflight).
 - `fromOff`: name `product_name_de` → `product_name` → `product_name_en`; `per` = 'ml' when `product_quantity_unit`/quantity is a volume, else 'g'; values only from `*_100g`; numbers only, negative or > plausible (kcal>950, g>100) → null + warning; kcal missing but `energy-kj_100g` present → kcal = kJ/4.184 + warning; salt missing but sodium present → ×2.5; fat+carb+protein > 105 → warning; `quantity` → pack.
+
+## Receipts (added 24.12.2026)
+A receipt fills the pantry and the spending in one step. Three ways in, one list to confirm:
+1. **PDF** from a shop or supermarket app: text is read in the browser with pdf.js (`../pdfjs/`, loaded only when needed). The file never leaves the device.
+2. **Text** pasted from anywhere (for example iPhone Live Text on a paper receipt).
+3. **Photo** of a receipt or of the groceries: read by the private Claude page "Receipt reader" (outside this repo). It gives a text that starts with `KN1 `, which is pasted here. This app itself never sends a picture anywhere.
+
+### `receipt.js` (pure, global `Receipt`, also `module.exports`; uses KN)
+- `linesFromItems(items)` turns pdf.js text items `[{str, transform, width}]` of one page into text lines: same baseline (tolerance) = one line, sorted by x, wide gaps become two or more spaces.
+- `parse(text, {today})` → `{kind:'receipt'|'haul', store|null, d|null, time|null, total(cents)|null, items:[Item], diff(cents)|null, warnings:[]}`. `Item = {name, count, q|null, u|null, cents|null (after its discounts), food:bool, loc}`; `diff` = total − sum of items (0 = adds up).
+  Handles: price at the line end with comma or point, optional EUR/€ and tax letter/number (A B C D 1 2 *); quantity lines before or after the name (`2 x 1,49`, `2 Stk x 1,49`, `0,532 kg x 2,99 EUR/kg`); weights printed in the name (`500G`, `1L`, `6x1,5L`, `10ER`); name on one line and price on the next; discounts (negative lines, `Rabatt`, `Aktion`, `-25%`, jö, `Minus`) go to the item above, or to the whole receipt when they follow a subtotal; Storno removes the item; Pfand/Einwegpfand stays as a non-food item; stops at SUMME/TOTAL/GESAMT/ZU ZAHLEN and ignores tax tables, payment, change, card, loyalty, address, UID, signature lines. Lines that look like items but cannot be read become a warning, never vanish silently. Never returns or stores card, loyalty or address data.
+  Text beginning with `KN1 ` is the reader's JSON `{kind, store, d, time, total, items:[{name,count,q,u,price}]}` (prices in EUR): validated strictly (max 200 items, lengths, numbers), same result shape; malformed → KNError bad_input.
+- `isFood(name)` / `guessLoc(name)`: small German word lists. Non-food (Sackerl, Pfand, Waschmittel, Gutschein, …) starts unticked for the pantry.
+- `rid(parsed)` → stable id from store, date, time, total and the items, or null for a haul.
+- `propose(state, parsed)` → rows `[{…item, key, stock:bool, foodId|null, food|null, amount:{q,u}, loc, itemId|null (open shopping item it settles), known:bool}]`: a remembered name (`marks`) wins, else saved food with the same name, else none. `amount` = count × known size, else pieces.
+
+### Core additions
+- New table `marks` `{id:'m:'+normalised receipt name, name, foodId|null, one:{q,u}|null (amount of ONE bought item), loc, stock:bool}`: what the user decided for a receipt name last time. Older saved data and older backups without `marks` stay valid.
+- `buys` get optional `rid`; `KN.hasReceipt(state, rid)`.
+- op `receipt.add {rid|null, kind, store, d, rows:[{name, cents|null, count, q, u, stock:bool, foodId|null, loc, date?, itemId|null, mark?:bool}]}`: all or nothing. kind 'receipt': one buy per row, plus stock when `stock`; settles `itemId`; throws `repeat` when `rid` is already there (unless `again:true`). kind 'haul': stock only, no buys. Writes the marks. Result `{buys, lots}`.
+- op `buy.del {buyId}` and `buy.edit {buyId, cents?, d?, store?, name?}` (spending only, stock is corrected in the pantry).
+- op `lot.link {lotId, foodId}`: gives stock without a food its food (units must fit: pieces stay pieces when the food has no piece weight; if it has a pack and the lot counts pieces, one piece = one pack, converted by moves with why 'correct').
+
+### Standard items (rule from the user, 24.12.2026)
+Receipts fill the pantry; barcodes are mainly for cooking. An item bought in **2 different purchases** (different receipts or days, not count 2 on one receipt) becomes a standard item by itself. Once it was scanned, barcode and nutrition values stay linked, so later receipts bring the values along without a new scan.
+- `KN.standards(state)` → `[{key, name, foodId|null, food|null, times, last (ymd), one, loc, aisle}]`, most often bought first; derived from `buys` (group by foodId, else by normalised name; a mark joins a receipt name to its food), never stored as a flag. Non-food (mark `stock:false` or no stock and not food) is left out.
+- `KN.standardFor(state, food)` → standard items without a food that may be this product, best first `[{…standard, score}]` (shared name parts, abbreviations such as "HAFERFL." ~ "Haferflocken", equal pack size), max 5. It only suggests; the link is always confirmed by a tap, because receipts shorten names.
+- op `mark.link {name, foodId}`: remembers the food for this receipt name, and gives the food to all buys and all stock with that name that have none yet (same conversion rule as `lot.link`; stock whose units do not fit keeps its unit and is still linked). `mark.unlink {name}` only forgets it for the future.

@@ -357,3 +357,85 @@ test('brand tags from the search become readable names; pieces have the USDA wei
   const egg = KN.genericFoods().find(f => f.name === 'Egg');
   assert.equal(KN.toBase(egg, 2, 'pc').q, 100);
 });
+
+/* ---------- receipts and standard items ---------- */
+
+const row = fields => ({ name: 'MILCH', cents: 129, count: 1, q: 1, u: 'pc', stock: true, loc: 'pantry', foodId: null, ...fields });
+const receipt = (b, rid, rows, d = TODAY) => step(b, 'receipt.add', { rid, kind: 'receipt', store: 'Spar', d, rows });
+
+test('standard after 2 purchases, not after count 2 on one receipt', () => {
+  const b = box();
+  receipt(b, 'a', [row({ count: 2, q: 2 }), row()]);
+  assert.deepEqual(KN.standards(b.s), []);
+  receipt(b, 'b', [row()]);
+  assert.deepEqual(KN.standards(b.s).map(s => [s.name, s.times, s.foodId, s.loc]), [['MILCH', 2, null, 'pantry']]);
+  step(b, 'shop.buy', { name: 'Soap', q: 1, u: 'pc', d: TODAY });
+  step(b, 'shop.buy', { name: 'Soap', q: 1, u: 'pc', d: '2026-03-01' });
+  assert.equal(KN.standards(b.s).length, 1);
+});
+
+test('receipt.add is all or nothing, and the same receipt twice needs "again"', () => {
+  const b = box();
+  const before = b.s;
+  for (const badRow of [row({ cents: 1.5 }), row({ q: -1 }), row({ count: 0 }), row({ loc: 'x' }), row({ foodId: 'nope' }), row({ name: ' ' })]) {
+    assert.throws(() => receipt(b, 'a', [row(), badRow]), e => e instanceof KN.KNError);
+    assert.equal(b.s, before);
+  }
+  receipt(b, 'a', [row()]);
+  assert.equal(KN.hasReceipt(b.s, 'a'), true);
+  assert.throws(() => receipt(b, 'a', [row()]), code('repeat'));
+  step(b, 'receipt.add', { rid: 'a', kind: 'receipt', d: TODAY, again: true, rows: [row()] });
+  assert.equal(Object.keys(b.s.buys).length, 2);
+});
+
+test('buy.edit and buy.del change spending only', () => {
+  const b = box();
+  const { buys: [id] } = receipt(b, 'a', [row()]);
+  step(b, 'buy.edit', { buyId: id, cents: 99, store: '', name: 'Milk' });
+  assert.deepEqual([b.s.buys[id].cents, b.s.buys[id].store, b.s.buys[id].name], [99, null, 'Milk']);
+  step(b, 'buy.del', { buyId: id });
+  assert.deepEqual([Object.keys(b.s.buys), KN.stock(b.s, TODAY).length, KN.hasReceipt(b.s, 'a')], [[], 1, false]);
+});
+
+test('lot.link: a piece becomes a pack, and undoing an earlier meal returns the same share', () => {
+  const b = box();
+  const { lots: [lot] } = receipt(b, 'a', [row({ count: 3, q: 3 })]);
+  const e = step(b, 'diary.add', { d: TODAY, meal: 'lunch', lotId: lot, q: 1, u: 'pc' }).id;
+  const f = addFood(b, { name: 'Milk', per: 'ml', pack: { q: 1000, u: 'ml' } });
+  step(b, 'lot.link', { lotId: lot, foodId: f });
+  assert.deepEqual([b.s.lots[lot].unit, KN.lotQty(b.s, lot), b.s.lots[lot].foodId], ['ml', 2000, f]);
+  step(b, 'diary.del', { entryId: e });
+  assert.equal(KN.lotQty(b.s, lot), 3000);
+
+  const apple = addFood(b, { name: 'Apple' });
+  const { lots: [pcs] } = receipt(b, 'b', [row({ name: 'APFEL', count: 4, q: 4 })]);
+  step(b, 'lot.link', { lotId: pcs, foodId: apple });
+  assert.deepEqual([b.s.lots[pcs].unit, KN.lotQty(b.s, pcs)], ['pc', 4]);
+  const { lots: [ml] } = receipt(b, 'c', [row({ name: 'SAFT', q: 500, u: 'ml' })]);
+  assert.throws(() => step(b, 'lot.link', { lotId: ml, foodId: apple }), code('bad_unit'));
+  step(b, 'mark.link', { name: 'saft', foodId: apple });
+  assert.deepEqual([b.s.lots[ml].unit, b.s.lots[ml].foodId], ['ml', apple]);
+  step(b, 'mark.unlink', { name: 'SAFT' });
+  assert.deepEqual([b.s.marks['m:saft'].foodId, b.s.lots[ml].foodId], [null, apple]);
+});
+
+test('saved states and backups without marks keep working; marks travel in a backup', () => {
+  const b = box();
+  delete b.s.marks;
+  addFood(b, { name: 'Old' });
+  const old = copy(b.s);
+  delete old.marks;
+  assert.deepEqual(KN.standards(old), []);
+  KN.hints(old, TODAY);
+  assert.equal(KN.mergeData(old, file(old)).state, old);
+  receipt(b, 'a', [row()]);
+  const merged = KN.mergeData(b.s, file(old));
+  assert.equal(merged.state, b.s);
+  const fresh = KN.mergeData(old, file(b.s)).state;
+  assert.equal(fresh.marks['m:milch'].stock, true);
+  assert.equal(KN.hasReceipt(fresh, 'a'), true);
+  assert.equal(KN.mergeData(fresh, file(b.s)).state, fresh);
+  const broken = copy(b.s);
+  broken.marks['m:milch'].loc = 'attic';
+  assert.throws(() => KN.mergeData(empty(), file(broken)), code('bad_input'));
+});

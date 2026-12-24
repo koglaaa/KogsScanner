@@ -4,8 +4,8 @@
 const http=require('http'),fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert');
 const {chromium}=require('playwright');
 const ROOT=path.resolve(__dirname,'../..'),SHOTS=process.argv[2];
-const MIME={html:'text/html',js:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',webmanifest:'application/manifest+json'};
-const CODE='9001234567896',CAMERA='4006381333931',UNKNOWN='5901234123457',DOWN='4000417025005';
+const MIME={html:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',png:'image/png',woff2:'font/woff2',webmanifest:'application/manifest+json'};
+const CHICK='4000521006419',CODE='9001234567896',CAMERA='4006381333931',UNKNOWN='5901234123457',DOWN='4000417025005';
 
 const product=(code,x)=>({status:'success',code,product:{code,product_name_de:'Clever Haferflocken zart',brands:'Clever',quantity:'500 g',product_quantity:500,product_quantity_unit:'g',serving_size:'50 g',allergens_tags:['en:gluten'],
   nutriments:{'energy-kcal_100g':372,'fat_100g':7,'saturated-fat_100g':1.3,'carbohydrates_100g':58.7,'sugars_100g':0.7,'proteins_100g':13.5,'salt_100g':0},...x}});
@@ -22,6 +22,8 @@ function cameraFile(code){
   const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'kn-')),'cam.y4m'),frame=Buffer.concat([Buffer.from('FRAME\n'),Y,Buffer.alloc(W*H/2,128)]);
   fs.writeFileSync(file,Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420\n`),frame,frame]));return file;
 }
+
+PRODUCTS[CHICK]=product(CHICK,{product_name_de:'Clever Kichererbsen',quantity:'400 g',product_quantity:400,serving_size:'',allergens_tags:[],nutriments:{'energy-kcal_100g':118,'fat_100g':2.1,'carbohydrates_100g':16,'proteins_100g':6.4,'salt_100g':0.4}});
 
 const server=http.createServer((q,r)=>{
   const f=path.join(ROOT,decodeURIComponent(new URL(q.url,'http://x').pathname).replace(/\/$/,'/index.html'));
@@ -74,6 +76,7 @@ const server=http.createServer((q,r)=>{
       await page.getByText('anything you avoid').waitFor();await b('Skip').click();await shot('setup-review');await b('Save').click();
       const p=(await state()).profile;assert.equal(p.cookPerWeek,3);assert.equal(p.batch,4);assert.deepEqual(p.stores,['Billa','Hofer']);assert.deepEqual(p.avoid,[]);assert.equal(p.track,'macros');
       await page.getByText('Nothing logged').first().waitFor();
+      await go('#pantry');await page.getByRole('link',{name:'Add a receipt'}).waitFor();await shot('pantry-empty');
     });
     await step('typed barcode, confirm, pantry, eat, undo',async()=>{
       await typeCode(CODE);await page.getByText('First time here').waitFor();
@@ -180,6 +183,104 @@ const server=http.createServer((q,r)=>{
         const m='101'+[...d.slice(0,4)].map(q=>L[q]).join('')+'01010'+[...d.slice(4)].map(q=>inv(L[q])).join('')+'101';[...m].forEach((q,i)=>{if(q==='1')x.fillRect(200+i*11,120,11,360)});return c.toDataURL().split(',')[1]});
       await page.locator('.stage input[type=file]').setInputFiles({name:'p.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await page.getByText('Barcode 40123455').waitFor();await page.keyboard.press('Escape');
     });
+    // ---- receipts: invented shop data only ----
+    const maker=await (await browser.newContext()).newPage();
+    const pdf=async(lines,x={})=>{await maker.setContent('<pre style="font:12px monospace">'+lines.join('\n')+'</pre>');return maker.pdf({width:'80mm',height:'200mm',...x})};
+    const line=(n,p)=>n.padEnd(26)+p.padStart(8);
+    const slip=(day,...items)=>['BILLA','Testgasse 1','',...items.map(([n,p])=>/^\d/.test(p)?line(n,p):n),line('SUMME EUR',(items.reduce((a,[,p])=>a+Math.round(parseFloat(p.replace(',','.'))*100||0),0)/100).toFixed(2).replace('.',',')),line('BANKOMAT','99,99'),`Datum: ${day}  Zeit: 17:42`];
+    const day=n=>page.evaluate(n=>{const [y,m,d]=KN.addDays(KN.ymd(new Date()),n).split('-');return `${d}.${m}.${y}`},n);
+    const give=(...f)=>page.locator('.ways input[type=file]').setInputFiles(f.map(([name,buffer])=>({name,mimeType:'application/pdf',buffer})));
+    const stockOf=(s,re)=>Object.values(s.lots).filter(l=>re.test(l.name)).map(l=>[Object.values(s.moves).filter(m=>m.lotId===l.id).reduce((a,m)=>a+m.q,0),l.unit,!!l.foodId,l.loc]);
+    let first;
+    await step('PDF receipt: review, correct, pantry and spending, one undo',async()=>{
+      first=await pdf(slip(await day(-1),['KICHERERB. 400G 2 x 0,89','1,78 A'],['SAUERRAHM 250G','1,19 A'],['TK ERBSEN 450G','1,99 A'],['TRAGETASCHE','0,25 B'],['BANANEN','1,60 A']));
+      await go('#pantry');await page.getByRole('link',{name:'Add a receipt'}).click();await page.getByText('PDF from the shop').waitFor();await shot('receipt-ways');
+      const n0=await state();await give(['billa.pdf',first]);await page.getByText('Adds up to the total').waitFor({timeout:20000});await shot('receipt-review');
+      await b('Add 4 items to the pantry').waitFor();assert.ok(!await page.getByLabel('TRAGETASCHE into the pantry').isChecked());
+      await noShift(()=>page.getByLabel('BANANEN into the pantry').uncheck(),'.row:has([aria-label="Change BANANEN"])');await b('Add 3 items to the pantry').waitFor();await page.getByLabel('BANANEN into the pantry').check();
+      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await shot('receipt-item');await top().getByLabel('Price in euros').fill('1,69');await b('Save').click();
+      await page.getByText(/0\.50 too much, please check/).waitFor();
+      await page.getByRole('button',{name:'Change SAUERRAHM 250G'}).click();await top().getByLabel('Price in euros').fill('1,19');await b('Save').click();await page.getByText('Adds up to the total').waitFor();
+      await b('Add 4 items to the pantry').click();await toast('4 items in the pantry');await page.waitForURL(/#pantry$/);await shot('pantry-after-receipt');
+      let s=await state();assert.deepEqual(stockOf(s,/KICHERERB/),[[800,'g',false,'pantry']]);assert.equal(stockOf(s,/SAUERRAHM/)[0][3],'fridge');assert.equal(stockOf(s,/ERBSEN/)[0][3],'freezer');assert.equal(stockOf(s,/TRAGE/).length,0);
+      const cents=s=>Object.values(s.buys).filter(b=>b.rid).reduce((a,b)=>a+b.cents,0);assert.equal(cents(s),681);assert.ok(Object.values(s.buys).filter(b=>b.rid).every(b=>b.store==='Billa'));
+      await b('Undo').click();await toast('Undone');s=await state();assert.equal(cents(s),0);assert.equal(Object.keys(s.lots).length,Object.keys(n0.lots).length);
+      await go('#receipt');await give(['billa.pdf',first]);await b('Add 4 items to the pantry').click();await toast('in the pantry');
+    });
+    await step('the same receipt twice; protected, empty and wrong files are said plainly',async()=>{
+      const n=Object.keys((await state()).buys).length;
+      await go('#receipt');await give(['billa.pdf',first]);await page.getByText('already in the app').waitFor();await b('Add anyway').waitFor();await shot('receipt-again');await b('Discard').click();
+      await give(['a.pdf',first],['b.pdf',first]);await page.getByText('1 of 2').waitFor();await b('Skip').click();await page.getByText('2 of 2').waitFor();await b('Discard').click();
+      await maker.setContent('<div style="width:80px;height:80px;background:#888"></div>');const picture=await maker.pdf();
+      await give(['bild.pdf',picture]);await page.getByText('only a picture').waitFor();await shot('receipt-picture');
+      await give(['kaputt.pdf',Buffer.from('%PDF-1.7 nothing here')],['bild.pdf',picture]);await page.getByText('kaputt.pdf: This PDF is damaged').waitFor();await page.getByText('bild.pdf: This PDF is only').waitFor();
+      assert.equal(Object.keys((await state()).buys).length,n);
+    });
+    await step('reader link: only claude.ai, kept on the device; pasted photo result fills the pantry without spending',async()=>{
+      await page.getByRole('link',{name:/Photo of a receipt/}).click();const link=page.getByLabel('Address of the page');
+      await link.fill('https://claude.ai.example.org/x');await b('Save').click();await page.getByText('Only an address').waitFor();await shot('reader-link');
+      await link.fill('https://claude.ai/public/artifacts/0000');await b('Save').click();await page.waitForURL(/#receipt$/);
+      assert.equal(await page.getByRole('link',{name:/Photo of a receipt/}).getAttribute('href'),'https://claude.ai/public/artifacts/0000');assert.ok(!JSON.stringify(await state()).includes('claude.ai'));
+      const n=Object.keys((await state()).buys).length,haul='KN1 '+JSON.stringify({kind:'haul',store:null,d:null,time:null,total:null,items:[{name:'Paprika rot',count:3,q:null,u:null,price:null},{name:'Naturjoghurt <b>',count:1,q:500,u:'g',price:null}]});
+      await ctx.grantPermissions(['clipboard-read','clipboard-write','camera']);await page.evaluate(t=>navigator.clipboard.writeText(t),haul);
+      await b('Paste').click();await page.getByText('Groceries in the photo').waitFor();await shot('haul-review');await b('Add 2 items to the pantry').click();await toast('2 items in the pantry');
+      const s=await state();assert.equal(Object.keys(s.buys).length,n);assert.deepEqual(stockOf(s,/Paprika/),[[3,'pc',false,'pantry']]);assert.equal(stockOf(s,/Naturjoghurt <b>/)[0][3],'fridge');
+      await go('#receipt');await page.getByLabel('Text of the receipt').fill(haul.slice(0,60));await b('Read this text').click();await page.getByText('not complete').waitFor();
+    });
+    await step('second purchase makes a standard item; a scan links it; the next receipt knows the values',async()=>{
+      assert.equal(await page.evaluate(()=>KN.standards(Store.state).length),0);
+      await go('#receipt');await page.getByLabel('Text of the receipt').fill(slip(await day(0),['KICHERERB. 400G','0,89 A'],['SAUERRAHM 250G','1,19 A'],['UNKLAR 1,?9','x']).join('\n'));await b('Read this text').click();
+      await page.getByText('Could not be read').waitFor();await shot('receipt-unreadable');await page.getByRole('button',{name:/^Add by hand/}).click();await b('Close').click();
+      await b('Add 2 items to the pantry').click();await toast('in the pantry');assert.equal(await page.evaluate(()=>KN.standards(Store.state).length),2);
+      await go('#shopping');const chip=page.getByRole('button',{name:'KICHERERB. 400G',exact:true});await shot('shopping-standard');
+      await noShift(()=>chip.click(),'.chips');await toast('added');assert.equal(await chip.getAttribute('aria-pressed'),'true');await chip.click();await toast('removed');
+      await typeCode(CHICK);await b('Matches the pack').click();await page.getByText('Is this your “KICHERERB. 400G”?').waitFor();await shot('standard-ask');await b('Yes').click();await toast('stored for good');
+      await page.keyboard.press('Escape');let s=await state();const f=Object.values(s.foods).find(f=>f.code===CHICK);
+      assert.deepEqual(stockOf(s,/KICHERERB|Kichererbsen/).map(x=>x.slice(0,3)),[[800,'g',true],[400,'g',true]]);assert.ok(Object.values(s.buys).filter(b=>/KICHERERB/.test(b.name)).every(b=>b.foodId===f.id));
+      await typeCode(CHICK);await top().getByRole('radio',{name:'Eat'}).waitFor();await page.keyboard.press('Escape'); // asked only once
+      await go('#receipt');await page.getByLabel('Text of the receipt').fill(slip(await day(0),['KICHERERB. 400G','0,95 A']).join('\n'));await b('Read this text').click();
+      await page.getByText('Clever Kichererbsen, 118 kcal/100 g').waitFor();await page.getByText('standard item').waitFor();await shot('receipt-known');await b('Discard').click();
+    });
+    await step('pantry item without a food: link it for its values',async()=>{
+      await go('#pantry');await page.getByRole('button',{name:/^BANANEN/}).click();await b('Link a food for its values').click();await top().getByLabel('Search for a food').fill('banane');await top().getByRole('button',{name:/^Banana/}).first().click();await toast('stored for good');
+      assert.ok(Object.values((await state()).lots).find(l=>/banan/i.test(l.name)).foodId);await page.keyboard.press('Escape');
+    });
+    await step('cooking: scan takes the stock, asks the amount, and never lists it twice',async()=>{
+      await go('#cook/new');await page.getByLabel('Name').fill('Kichererbsen-Curry');
+      await b('Add by name').click();await page.getByLabel('Ingredient 1',{exact:true}).fill('Kichererbsen');await page.getByLabel(/^Amount of/).fill('400');
+      await b('Save').click();await page.getByRole('link',{name:'Start cooking'}).click();
+      const scan=async()=>{await top().getByLabel('Search for a food').fill(CHICK);await page.keyboard.press('Enter')};
+      await b('Scan what you use').click();await shot('cook-scan');
+      await b('Use it').waitFor({timeout:20000});assert.match(await top().innerText(),/Vollmilch/);await b('Close').last().click();assert.equal(await page.locator('.back').count(),0); // the camera by itself
+      await page.evaluate(()=>{const m=navigator.mediaDevices;m.real=m.getUserMedia;m.getUserMedia=()=>Promise.reject(new DOMException('','NotFoundError'))}); // from here on typed numbers
+      await b('Scan what you use').click();await scan();await b('Use it').waitFor();await shot('cook-amount');
+      assert.equal(await top().getByLabel('Used for').inputValue(),'0');await top().getByLabel('How much',{exact:true}).fill('350');await b('Use it').click();await page.getByText('Taken: 350 g').waitFor();await shot('cook-taken');
+      await b('Finish').click();await page.getByText('What was really used?').waitFor();const amounts=top().getByLabel(/^Amount of/);
+      assert.equal(await amounts.count(),1);assert.equal(await amounts.inputValue(),'350');
+      await b('Scan').click();await scan();assert.equal(await top().getByLabel('How much',{exact:true}).inputValue(),'350');await top().getByLabel('How much',{exact:true}).fill('300');await b('Use it').click();
+      assert.equal(await amounts.count(),1);assert.equal(await amounts.inputValue(),'300');await shot('cook-finish-scan');await b('Save').click();await toast('Cooked');
+      const s=await state();assert.equal(stockOf(s,/KICHERERB|Clever Kichererbsen/).reduce((a,x)=>a+x[0],0),900);
+      const l=Object.values(s.lots).find(l=>l.kind==='batch'&&/Curry/.test(l.name));assert.ok(l.n.kcal>0);await page.evaluate(()=>{const m=navigator.mediaDevices;m.getUserMedia=m.real});
+    });
+    await step('week: a purchase is corrected and deleted',async()=>{
+      await go('#week');await page.evaluate(()=>0);if(!await page.getByRole('button',{name:/^Billa/}).count())await b('Week before').click();
+      const n=Object.keys((await state()).buys).length;await page.getByRole('button',{name:/^Billa/}).click();await shot('week-buys');
+      await top().getByRole('button',{name:/^SAUERRAHM/}).first().click();await top().getByLabel('Price in euros').fill('2,19');await shot('week-buy');await b('Save').click();await toast('Saved');
+      assert.ok(Object.values((await state()).buys).some(b=>b.cents===219));await top().getByRole('button',{name:/^SAUERRAHM/}).first().click();await b('Delete this purchase').click();await toast('deleted from the spending');
+      assert.equal(Object.keys((await state()).buys).length,n-1);await page.keyboard.press('Escape');
+    });
+    await step('a long receipt at every width',async()=>{
+      const items=[...Array(30)].map((_,i)=>[['BIO HAFERDRINK UNGESUESST','FASCHIERTES GEMISCHT','GOUDA IN SCHEIBEN','TK SPINAT','SPAGHETTI'][i%5]+' '+(i+1)+' '+(i%2?'500G':'1L'),`${i%7+1},${10+i} A`]);
+      for(const [w,hh,n] of [[320,640,'320'],[390,844,'390'],[1280,800,'wide']]){
+        await page.setViewportSize({width:w,height:hh});await go('#receipt');if(await b('Discard').count())await b('Discard').click();
+        for(const k of ['ways','review']){
+          if(k==='review'){await page.getByLabel('Text of the receipt').fill(slip(await day(0),...items).join('\n'));await b('Read this text').click();await b('Add 30 items to the pantry').waitFor()}
+          assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1&&!e.closest('.vh')).map(e=>e.className)),[]);await shot(n+'-receipt-'+k);
+        }
+      }
+      if(SHOTS){await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'});await shot('dark-receipt-review');await page.emulateMedia({colorScheme:'light'})}
+      await page.setViewportSize({width:390,height:844});await b('Discard').click();
+    });
     await step('week',async()=>{await go('#week');await page.getByText('Thrown away').waitFor();await page.getByText('of',{exact:false}).first().waitFor();await shot('week')});
     let file;
     await step('backup, wipe, import; the same file again changes nothing',async()=>{
@@ -189,7 +290,7 @@ const server=http.createServer((q,r)=>{
       await go('#more/delete');assert.ok(await b('Delete all data').isDisabled());await page.getByLabel(/Type “delete”/).fill('delete');await b('Delete all data').click();await toast('deleted');
       assert.equal(Object.keys((await state()).foods).length,0);
       await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Merge this backup?').waitFor();await shot('import');await b('Merge').click();await toast('Backup merged');
-      const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys'])assert.deepEqual(after[k],before[k],k);
+      const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys','marks'])assert.deepEqual(after[k],before[k],k);
       await page.locator('input[type=file]').setInputFiles(file);await page.getByText('already here').waitFor();await b('Close').last().click();
       await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a KogsNutrition backup');
     });
@@ -214,7 +315,7 @@ const server=http.createServer((q,r)=>{
       const id=Object.keys((await state()).recipes)[0];
       for(const [w,hh] of [[320,640],[390,844],[1280,800]]){
         await page.setViewportSize({width:w,height:hh});
-        for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/recipes','more/about','setup']){
+        for(const r of ['today','pantry','scan','cook','cook/'+id,'cook/'+id+'/edit','shopping','week','more','more/foods','more/values','more/backup','more/recipes','more/about','more/reader','receipt','setup']){
           await go('#'+r);await page.waitForTimeout(80);
           if(await page.locator('.back').count())await page.keyboard.press('Escape');
           const x=await page.evaluate(()=>[...document.querySelectorAll('#shell *')].filter(e=>{const b=e.getBoundingClientRect();return b.width>2&&b.height>2&&b.right>innerWidth+1&&!e.closest('.stage')&&!e.closest('.vh')}).map(e=>e.tagName+'.'+e.className).slice(0,3));

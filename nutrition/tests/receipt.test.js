@@ -1,0 +1,204 @@
+process.env.TZ = 'Europe/Vienna';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const KN = require('../core.js');
+const Receipt = require('../receipt.js');
+
+const today = '2026-12-24';
+const parse = lines => Receipt.parse(Array.isArray(lines) ? lines.join('\n') : lines, { today });
+const code = c => e => e instanceof KN.KNError && e.code === c;
+const brief = r => r.items.map(i => [i.name, i.count, i.q, i.u, i.cents]);
+
+// Every layout and every value is invented.
+const FIXTURES = {
+  taxLetterAfterPrice: {
+    lines: [
+      'BILLA AG', 'Beispielgasse 99', '0000 Musterort', 'UID ATU00000000', '',
+      'CLEVER VOLLMILCH 1L     1,29 B',
+      '  2 x 0,89',
+      'BIO JOGHURT 500G        1,78 B',
+      'BUTTER 250G             2,79 B',
+      'AKTION                 -0,60 B',
+      'BANANEN                 1,59 B',
+      '0,532 kg x 2,99 EUR/kg',
+      'PFAND EINWEG            0,25 A',
+      'SUMME           EUR     7,10',
+      'Bankomatzahlung         7,10',
+      'Karte: XXXX XXXX XXXX 4321', 'jö Karte 2621000000000', 'jö Punkte 42',
+      'A 20% 0,21 0,04 0,25', 'B 10% 6,23 0,62 6,85',
+      'Datum: 23.12.2026  Zeit: 17:45', 'RKSV-Signatur _R1-AT0_aaaa_1,23'
+    ],
+    store: 'Billa', d: '2026-12-23', time: '17:45', total: 710,
+    items: [['CLEVER VOLLMILCH 1L', 1, 1000, 'ml', 129], ['BIO JOGHURT 500G', 2, 500, 'g', 178], ['BUTTER 250G', 1, 250, 'g', 219],
+      ['BANANEN', 1, 532, 'g', 159], ['PFAND EINWEG', 1, null, null, 25]]
+  },
+  quantityBeforeName: {
+    lines: [
+      'INTERSPAR', 'Filiale 0000', '02.03.26 08:12',
+      '3 x 0,49', 'SEMMEL                  1,47',
+      '0,200 kg x 9,90 EUR/kg', 'KAESE GOUDA             1,98',
+      '2 Stk x 1,49', 'EIER 10ER               2,98',
+      'WASCHMITTEL             4,99',
+      'ZU ZAHLEN              11,42'
+    ],
+    store: 'Interspar', d: '2026-03-02', time: '08:12', total: 1142,
+    items: [['SEMMEL', 3, null, null, 147], ['KAESE GOUDA', 1, 200, 'g', 198], ['EIER 10ER', 2, 10, 'pc', 298], ['WASCHMITTEL', 1, null, null, 499]]
+  },
+  nameAndPriceSeparate: {
+    lines: [
+      'HOFER KG', '2026-12-01 19:03:11',
+      'Haferflocken 500 g', '0,95 A',
+      'Mineralwasser 6x1,5L', '2,34 B',
+      'Tomaten', '2 x 1,10', '2,20',
+      'Zwiebeln', '3 x 0,30',
+      'Summe', '6,39',
+      'Gegeben Bar 10,00', 'Rückgeld 3,61', 'TSE-Signatur: abcdef'
+    ],
+    store: 'Hofer', d: '2026-12-01', time: '19:03', total: 639,
+    items: [['Haferflocken 500 g', 1, 500, 'g', 95], ['Mineralwasser 6x1,5L', 1, 9000, 'ml', 234], ['Tomaten', 2, null, null, 220], ['Zwiebeln', 3, null, null, 90]]
+  },
+  appPdfColumns: {
+    lines: [
+      'Lidl Plus   Digitaler Kassenbon',
+      'Artikel                      Menge      Preis EUR',
+      'Vollkornbrot 750g                        2.49 A',
+      'Paprika Mix                  2 x 1.99    3.98 A',
+      '   Lidl Plus Rabatt                     -1.00',
+      'TK Pizza Salami                          3.29 A',
+      'Sofortstorno TK Pizza Salami            -3.29 A',
+      'Tragetasche                              0.30 B',
+      'Zwischensumme                            5.77',
+      'Preisvorteil Gutschein                  -0.50',
+      'zu zahlen                                5.27',
+      'MwSt%  MwSt  Netto  Brutto', 'A 10 %  0,45  4,52  4,97', 'Datum 24.12.2026 10:00'
+    ],
+    store: 'Lidl', d: '2026-12-24', time: '10:00', total: 527,
+    items: [['Vollkornbrot 750g', 1, 750, 'g', 228], ['Paprika Mix', 2, null, null, 272], ['Tragetasche', 1, null, null, 27]]
+  },
+  minusBehindAndThousands: {
+    lines: [
+      'EUROSPAR', 'Es bediente Sie Kassa 3',
+      'S-BUDGET REIS 1KG          1,99 1',
+      'RABATT 25%                 0,50- 1',
+      '-25% Sticker',
+      'PARTYPLATTE             1.234,50 2 *',
+      'Leergut                    0,29-',
+      'SUMME EUR               1.235,70',
+      'Kartenzahlung 1.235,70'
+    ],
+    store: 'Eurospar', d: null, time: null, total: 123570,
+    items: [['S-BUDGET REIS 1KG', 1, 1000, 'g', 149], ['PARTYPLATTE', 1, null, null, 123421]]
+  },
+  subtotalDiscountAfterSumme: {
+    lines: [
+      'BILLA PLUS', '2 x Skyr 450g            3,98', 'Äpfel                    € 2,00', 'MinusL Milch 1L          1,49',
+      'SUMME                    7,47', 'jö Bonus Rabatt         -0,75', 'ZU ZAHLEN                6,72', '05.12.2026'
+    ],
+    store: 'Billa Plus', d: '2026-12-05', time: null, total: 672,
+    items: [['Skyr 450g', 2, 450, 'g', 358], ['Äpfel', 1, null, null, 180], ['MinusL Milch 1L', 1, 1000, 'ml', 134]]
+  }
+};
+
+for (const [label, f] of Object.entries(FIXTURES)) {
+  test(`layout: ${label}`, () => {
+    const r = parse(f.lines);
+    assert.deepEqual(brief(r), f.items, JSON.stringify(r.warnings));
+    assert.deepEqual([r.kind, r.store, r.d, r.time, r.total, r.diff], ['receipt', f.store, f.d, f.time, f.total, 0]);
+    assert.equal(r.items.reduce((s, i) => s + i.cents, 0), r.total);
+    assert.ok(r.items.every(i => Number.isInteger(i.cents) && i.cents >= 0));
+    assert.ok(!r.warnings.some(w => /not read|without/i.test(w)), r.warnings.join(' / '));
+    assert.doesNotMatch(JSON.stringify(r), /4321|2621000|XXXX|Beispielgasse|Musterort|ATU0|jö (Karte|Punkte)|Signatur/);
+  });
+}
+
+test('an unreadable line shows as a warning or a difference, never silently', () => {
+  for (const broken of ['BUTTER 250G     2,7? B', 'BUTTER 250G     279 B', 'BUTTER 250G', '2,79', '8%#! ,9']) {
+    const r = parse(['SPAR', 'MILCH 1L   1,29', broken, 'BROT   2,00', 'SUMME 6,08']);
+    assert.ok(r.diff !== 0 || r.warnings.length, broken);
+    assert.ok(r.items.length >= 2, broken);
+  }
+  const r = parse(['SPAR', 'MILCH 1L   1,29', 'BUTTER 2,7?', 'SUMME 4,08']);
+  assert.equal(r.diff, 279);
+  assert.match(r.warnings.join(), /BUTTER/);
+  assert.equal(parse(['SPAR', 'MILCH 1,29']).diff, null);
+  assert.deepEqual([parse('hello').items, parse('hello').warnings], [[], []]);
+});
+
+test('impossible and future dates are unknown', () => {
+  const d = s => parse(['MILCH 1,29', 'SUMME 1,29', s]).d;
+  assert.deepEqual(['31.02.2026', '25.12.2026', '24.12.2026', '1.3.26', '2026-13-01', '2025-11-30', 'gültig bis 01.01.2026'].map(d),
+    [null, null, '2026-12-24', '2026-03-01', null, '2025-11-30', null]);
+});
+
+test('pdf text items become lines with column gaps', () => {
+  const t = (str, x, y, width) => ({ str, transform: [10, 0, 0, 10, x, y], width });
+  const lines = Receipt.linesFromItems([t('1,29', 200, 700.4, 20), t('MILCH', 10, 700, 30), t('1L', 43, 700, 10), t('SUMME', 10, 680, 30), t('1,29', 200, 680, 20)]);
+  assert.deepEqual(lines, ['MILCH 1L  1,29', 'SUMME  1,29']);
+  assert.equal(Receipt.parse(lines.join('\n'), { today }).diff, 0);
+});
+
+const kn1 = o => Receipt.parse('KN1 ' + JSON.stringify({ kind: 'receipt', store: 'Spar', d: '2026-12-20', time: '12:00', total: 2.98, items: [], ...o }), { today });
+
+test('KN1 from the reader', () => {
+  const r = kn1({ items: [{ name: 'Milch', count: 2, q: 1, u: 'l', price: 2.98 }] });
+  assert.deepEqual(brief(r), [['Milch', 2, 1000, 'ml', 298]]);
+  assert.deepEqual([r.total, r.diff, r.items[0].loc, r.items[0].food], [298, 0, 'fridge', true]);
+  const haul = kn1({ kind: 'haul', total: null, items: [{ name: 'Banane', count: 4 }] });
+  assert.deepEqual([haul.kind, haul.total, haul.diff, haul.items[0].cents, Receipt.rid(haul)], ['haul', null, null, null, null]);
+});
+
+test('broken or hostile KN1 is rejected or stays plain text', () => {
+  for (const text of ['KN1 {', 'KN1 []', 'KN1 null', 'KN1 {"kind":"x","items":[]}', 'KN1 {"kind":"receipt","items":{}}']) {
+    assert.throws(() => Receipt.parse(text, { today }), code('bad_input'), text);
+  }
+  const rows = [{ name: 5 }, { name: 'a', count: -1 }, { name: 'a', count: 1.5 }, { name: 'a', price: -1 }, { name: 'a', price: '1' },
+    { name: 'a', q: 'NaN', u: 'g' }, { name: 'a', q: -3, u: 'g' }, { name: 'a', q: 1, u: '__proto__' }, { name: 'x'.repeat(500) }, null];
+  for (const row of rows) assert.throws(() => kn1({ items: [row] }), code('bad_input'), JSON.stringify(row));
+  assert.throws(() => kn1({ items: Array(201).fill({ name: 'a' }) }), code('bad_input'));
+  assert.throws(() => Receipt.parse('KN1 {"kind":"receipt","total":1e999,"items":[]}', { today }), code('bad_input'));
+  const r = Receipt.parse('KN1 {"kind":"receipt","__proto__":{"a":1},"d":"2099-01-01","store":"Weg 3","items":[{"name":"<img src=x onerror=1>","__proto__":{"food":false}},{"name":"Visa 4111 1111 1111 1111"}]}', { today });
+  assert.deepEqual([r.items[0].name, r.items[1].name, r.d, r.store, {}.a], ['<img src=x onerror=1>', 'Visa', null, null, undefined]);
+});
+
+test('food or not, and where it goes', () => {
+  assert.deepEqual(['Sackerl', 'Einwegpfand', 'Gutschein', 'Blumenkohl', 'Milch'].map(Receipt.isFood), [false, false, false, true, true]);
+  assert.deepEqual(['TK Spinat', 'Joghurt', 'Eiernudeln', 'H-Milch', 'Mehl'].map(Receipt.guessLoc), ['freezer', 'fridge', 'pantry', 'pantry', 'pantry']);
+});
+
+const empty = () => ({ v: 1, rev: 0, foods: {}, diary: {}, lots: {}, moves: {}, recipes: {}, shop: {}, buys: {}, profile: {}, hints: {}, tomb: {}, done: [] });
+let serial = 0;
+const step = (box, t, fields) => { const r = KN.apply(box.s, { id: `op${++serial}`, t, ...fields }, new Date(2026, 11, 24, 12).getTime() + serial); box.s = r.state; return r.result; };
+const rowsOf = (state, parsed) => Receipt.propose(state, parsed).map(p => ({ ...p, q: p.amount.q, u: p.amount.u }));
+const add = (box, parsed) => step(box, 'receipt.add', { rid: Receipt.rid(parsed), kind: parsed.kind, store: parsed.store, d: parsed.d, rows: rowsOf(box.s, parsed) });
+
+test('a receipt fills pantry and spending once; scanning later brings values along', () => {
+  const b = { s: empty() };
+  const first = parse(['SPAR', 'HAFERFL. 500G  0,95', 'SACKERL 0,30', 'SUMME 1,25', '01.12.2026 10:00']);
+  step(b, 'shop.add', { items: [{ name: 'Haferfl. 500g' }] });
+  const rows = Receipt.propose(b.s, first);
+  assert.deepEqual([rows[0].stock, rows[1].stock, rows[0].amount, rows[0].known], [true, false, { q: 500, u: 'g' }, false]);
+  assert.ok(rows[0].itemId);
+  const out = add(b, first);
+  assert.deepEqual([out.buys.length, out.lots.length], [2, 1]);
+  assert.equal(b.s.shop[rows[0].itemId].bought, true);
+  assert.throws(() => add(b, parse(['SPAR', 'HAFERFL. 500G  0,95', 'SACKERL 0,30', 'SUMME 1,25', '01.12.2026 10:00'])), code('repeat'));
+
+  add(b, parse(['SPAR', 'HAFERFL. 500G  0,95', 'SACKERL 0,30', 'SUMME 1,25', '08.12.2026 10:00']));
+  const [std, ...more] = KN.standards(b.s);
+  assert.deepEqual([std.name, std.times, std.last, more.length], ['HAFERFL. 500G', 2, '2026-12-08', 0]);
+
+  const food = step(b, 'food.save', { food: { name: 'Haferflocken', per: 'g', n: { kcal: 370 }, pack: { q: 500, u: 'g' } } }).id;
+  assert.equal(KN.standardFor(b.s, b.s.foods[food])[0].name, 'HAFERFL. 500G');
+  step(b, 'mark.link', { name: std.name, foodId: food });
+  assert.ok(KN.stock(b.s, today).every(s => s.food?.n.kcal === 370));
+  assert.ok(Object.values(b.s.buys).filter(x => /HAFER/.test(x.name)).every(x => x.foodId === food));
+  assert.equal(KN.standards(b.s)[0].foodId, food);
+  const next = Receipt.propose(b.s, parse(['SPAR', 'HAFERFL. 500G  0,95', 'SUMME 0,95']))[0];
+  assert.deepEqual([next.foodId, next.known, next.food.n.kcal], [food, true, 370]);
+});
+
+test('a haul adds stock without spending', () => {
+  const b = { s: empty() };
+  add(b, { ...kn1({ kind: 'haul', total: null, items: [{ name: 'Banane', count: 4 }] }), d: null });
+  assert.deepEqual([Object.keys(b.s.buys).length, KN.stock(b.s, today)[0].q, KN.standards(b.s).length], [0, 4, 0]);
+});

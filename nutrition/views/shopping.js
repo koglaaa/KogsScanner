@@ -27,8 +27,16 @@ Views.shopping={
     const groups=aisles.map(a=>[a,open.filter(i=>(i.aisle||'')===a)]).filter(x=>x[1].length).map(([a,l])=>panel({title:a||'Other'},l.map(item)));
     const bought=got.length>0&&panel({title:'Bought',action:txt('Clear',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})},got.map(i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true})));
     return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share',()=>P.shareText('Shopping list',KN.shopText(P.st())),{key:'share'})].filter(Boolean),
-      body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,h('p',{class:'note inset'},weekMoney())),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty('The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought))};
+      body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty('The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought))};
   }};
+// What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
+function standards(open){
+  const list=KN.standards(P.st()).slice(0,15);if(!list.length)return null;
+  return panel({title:'Your standard items'},h('div',{class:'chips'},list.map(x=>{
+    const name=x.food?.name||x.name,on=open.find(i=>x.foodId&&i.foodId===x.foodId||[name,x.name].some(n=>n.toLowerCase()===i.name.toLowerCase()));
+    return h('button',{type:'button',class:'btn small chip','aria-pressed':String(!!on),key:'c-'+x.key,onclick:()=>on?run({t:'shop.del',itemId:on.id},{say:name+' removed'})
+      :run({t:'shop.add',items:[{name,foodId:x.foodId||null,q:x.one?.q??1,u:x.one?.u||'pc',aisle:x.aisle||'',need:[],src:'me'}]},{say:name+' added'})},icon(on?'check':'plus'),h('span',null,name))})));
+}
 function item(i){
   const t=h('input',{type:'checkbox',checked:i.checked,'aria-label':i.name,key:'t-'+i.id,onchange:()=>run({t:'shop.check',itemId:i.id,checked:t.checked},{})});
   return h('div',{class:'row'+(i.checked?' done':'')},h('label',{class:'tick'},t),

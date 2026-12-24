@@ -1,8 +1,8 @@
 // The one place that touches the saved document. Every commit reads it fresh, applies one operation and writes once.
 (function(){'use strict';
 const KEY='kogsnutrition-v1';
-const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','hints','tomb'];
-const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},done:[]});
+const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','hints','tomb','marks'];
+const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},marks:{},done:[]});
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const listeners=new Set();
 let state=empty(), undo=null, problem=null, memory=null; // memory: the text itself when the browser gives no storage

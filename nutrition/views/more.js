@@ -11,6 +11,7 @@ const PAGES={
   values:['Own daily values',()=>{const t=P.prof().targets||{};return Object.keys(t).length?Object.entries(t).map(([k,v])=>`${P.NUT[k][0]} ${P.nval(k,v)} ${P.NUT[k][1]}`).join(', '):'None'},values],
   backup:['Backup',last,backup],
   recipes:['Recipes from and to KogsKalender',()=>count(size().recipes,'recipe'),recipes],
+  reader:['Receipt reader link',()=>ReceiptUI.readerLink()?'Set on this device':'Not set',reader],
   about:['Sources and storage',()=>'Where data comes from and where it stays',about],
   delete:['Delete all data',()=>'On this device',wipe],
 };
@@ -69,6 +70,16 @@ function recipes(){
     },'main')))),
     panel({title:'To KogsKalender'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields KogsKalender uses. KogsKalender cannot open recipe files yet.`),h('div',{class:'btns'},btn('Save the recipes',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
+function reader(){
+  const now=ReceiptUI.readerLink(),err=h('p',{class:'bad',role:'alert'}),i=input({type:'url',inputmode:'url',value:now||'',placeholder:'https://claude.ai/…',autocapitalize:'off',spellcheck:'false'});
+  const save=e=>{e.preventDefault();err.textContent='';const t=i.value.trim(),u=t?ReceiptUI.cleanLink(t):null;
+    if(t&&!u){err.textContent='Only an address that starts with https://claude.ai/ is accepted.';i.setAttribute('aria-invalid','true');i.focus();return}
+    if(!ReceiptUI.setReaderLink(u)){err.textContent='This browser does not allow saving.';return}
+    toast(u?'Link saved on this device':'Link removed');if(u)go('#receipt');else App.redraw()};
+  return panel(null,h('form',{class:'pbody stack',novalidate:true,onsubmit:save},
+    h('p',null,'The receipt reader is your own private page in Claude. It reads a photo of a receipt or of your groceries and gives you a text to paste here.'),
+    field('Address of the page',i),err,h('p',{class:'note'},'Kept on this device only. It is not part of the backup.'),h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Save'))));
+}
 const storageNote=()=>panel({title:'Where your data is'},h('div',{class:'pbody prose'},
   h('p',null,'Only in this browser on this device. There is no account and no copy anywhere else.'),
   h('p',null,'Safari can clear the data of a website that was not opened for a week. If the app is on the Home Screen, that does not happen.'),
@@ -79,8 +90,10 @@ function about(){
   return [panel({title:'Sources'},h('div',{class:'pbody prose'},
       h('p',null,'Products: ',a('Open Food Facts','https://world.openfoodfacts.org'),', open database under the ',a('ODbL','https://opendatacommons.org/licenses/odbl/1-0/'),'. People enter these values by hand, so compare them with the pack.'),
       h('p',null,'Basic foods: ',a('USDA SR28','https://fdc.nal.usda.gov/'),', public domain. Average values for raw food.'),
+      h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
       h('p',null,'Typeface: Sofia Sans, SIL Open Font License.'))),
-    panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent.'))),storageNote()];
+    panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent.'),
+      h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
 }
 function wipe(){
   const i=input({autocapitalize:'off',oninput:()=>b.disabled=i.value.trim().toLowerCase()!=='delete'}),z=size();

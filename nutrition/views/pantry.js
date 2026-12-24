@@ -8,7 +8,7 @@ const line=s=>row({title:s.lot.name,sub:h('span',null,filter==='dates'?P.LOC[s.l
 function groups(){
   const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
   const hit=all.filter(s=>words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
-  if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. Scan a product and choose “To pantry”.',h('a',{class:'btn main',href:'#scan'},icon('scan'),'Scan a product'),btn('Find by name',add))));
+  if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. One receipt fills it: the PDF from the shop’s app, or a photo of the receipt or of your groceries.',h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn',href:'#scan'},icon('scan'),'Scan a product'),btn('Find by name',add))));
   if(!hit.length)return h('p',{class:'soft'},`Nothing here matches “${query}”.`);
   if(filter==='dates'){
     const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
@@ -29,7 +29,7 @@ Views.pantry={
     const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();list.replaceChildren(groups())}});
     const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;list.replaceChildren(groups())}});
     list.append(groups());
-    return{title:'Pantry',actions:[ib('plus','Put something in the pantry',add,{key:'add'})],body:h('div',{class:'stack'},h('div',{class:'cols c2'},q,c.el),list)};
+    return{title:'Pantry',actions:[KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack'},h('div',{class:'cols c2'},q,c.el),list)};
   },
   leave(){query='';filter='all'}
 };
@@ -53,7 +53,8 @@ function lotSheet(id){
           :fact('Opened',open?P.dshort(open):'No',open?'Not open':'Opened today',()=>run({t:'lot.edit',lotId:l.id,opened:open?null:App.today()},{say:open?'Marked as not opened':'Marked as opened today'})),
         l.bought&&row({title:'Bought',fig:h('span',null,P.dweek(l.bought))}),
         l.frozen&&row({title:'Frozen',fig:h('span',null,P.dweek(l.frozen))})),
-      l.kind==='batch'&&P.track()!=='none'&&l.partial&&h('div',{class:'sect'},h('h3',null,'Values'),P.label([{head:'per portion',sum:l.partial}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(l.partial,'ingredient')))));
+      l.kind==='batch'&&P.track()!=='none'&&l.partial&&h('div',{class:'sect'},h('h3',null,'Values'),P.label([{head:'per portion',sum:l.partial}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(l.partial,'ingredient'))),
+      l.kind==='food'&&!s.food&&h('div',{class:'btns'},btn('Link a food for its values',()=>Food.pickFood(`Which food is “${l.name}”?`,f=>run({t:'mark.link',name:l.name,foodId:f.id},{say:'Linked. The values are now stored for good.'}))))));
     sh.foot(h('div',{class:'btns'},btn('Throw away',()=>part(s,'waste')),btn('Use some',()=>part(s,'use')),
       s.state!=='blocked'&&btn('Eat',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
   }

@@ -90,7 +90,7 @@ function toast(text,{undo,ms}={}){
 const ERR={
   not_enough:'There is not that much left.',bad_quantity:'Enter an amount above 0.',bad_unit:'This amount does not fit the food. Try grams.',
   missing:'This entry no longer exists.',expired:'The use-by date has passed, so it cannot be used here.',in_use:'There is still some of it in the pantry. Use it up or remove it there first.',
-  bad_input:'Something is missing or not valid.',full:'The storage of this browser is full, so nothing was saved. Make a backup under More.'};
+  bad_input:'Something is missing or not valid.',repeat:'This receipt is already in the app.',full:'The storage of this browser is full, so nothing was saved. Make a backup under More.'};
 function run(op,{say,undo=true,sheet:s}={}){
   try{
     const r=Store.commit([op].flat().map(o=>typeof o==='function'?r=>({id:uid(),...o(r)}):{id:uid(),...o}));
@@ -113,7 +113,7 @@ function parseHash(){
   return Views[name]?[name,...args]:['today'];
 }
 function nav(){
-  const on=cur==='setup'?'more':cur;
+  const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
   $('nav').replaceChildren(h('span',{class:'brand'},'KogsNutrition'),...items);
 }

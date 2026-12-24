@@ -27,6 +27,7 @@ const stockText=f=>{
 // ---- scan or type a barcode ----
 // ctx: {meal,d} from Today, {recipe(food,q,u)} from a recipe, {pick(food)} when only a food is wanted, after()
 async function openCode(code,ctx={}){
+  ctx={...ctx,ask:true}; // a scanned pack may be one of the standard items
   const c=KN.checkCode(code);
   if(!c.ok){toast(c.reason);return false}
   const known=P.foodByCode(c.code);
@@ -74,7 +75,8 @@ function openFood(f,ctx={}){
   showFood(s,f,ctx);return s;
 }
 function showFood(s,f,ctx){
-  if(ctx.pick){s.close();ctx.pick(f);return}
+  if(ctx.ask){ctx={...ctx,ask:false};const c=standardsLike(f);if(c.length)return askStandard(s,f,c,ctx)}
+  if(ctx.pick){s.close();ctx.pick(f,ctx.linked);return}
   s.tall(true);s.title(f.name,P.foodSub(f));
   const forms={eat:()=>eatForm(s,f,ctx),pantry:()=>stockForm(s,f,ctx),list:()=>listForm(s,f,ctx),recipe:()=>recipeForm(s,f,ctx)};
   const box=h('div');
@@ -86,6 +88,25 @@ function showFood(s,f,ctx){
     h('div',{class:'btns'},btn('Correct values',()=>openForm({food:f,ctx:{back:true,onclose:()=>{const n=P.food(f.id);if(n&&s.open)showFood(s,n,ctx);else s.close()}}})),
       btn(f.fav?'Remove from favourites':'Add to favourites',e=>{const on=!P.food(f.id)?.fav;if(run({t:'food.fav',foodId:f.id,fav:on})){f={...f,fav:on};e.target.textContent=on?'Remove from favourites':'Add to favourites'}}))));
   show(tabs.value);
+}
+// ---- is this pack one of the things the receipts already know by another name? ----
+const NOT='kogsnutrition-notmine'; // answers "No", so the same question comes only once
+const said=()=>{try{return JSON.parse(localStorage.getItem(NOT))||{}}catch{return {}}};
+function standardsLike(f){
+  if(Object.values(P.st().marks||{}).some(m=>m.foodId===f.id))return [];
+  const no=said()[f.id]||[];
+  return KN.standardFor(P.st(),f).filter(x=>!no.includes(x.key)).slice(0,3);
+}
+function askStandard(s,f,list,ctx){
+  const one=list.length===1,on=()=>showFood(s,P.food(f.id)||f,ctx);
+  const yes=x=>{if(run({t:'mark.link',name:x.name,foodId:f.id},{say:'Linked. The values are now stored for good.',sheet:s})){ctx.linked=true;on()}};
+  const no=()=>{try{localStorage.setItem(NOT,JSON.stringify({...said(),[f.id]:[...said()[f.id]||[],...list.map(x=>x.key)]}))}catch{}on()};
+  s.tall(false);s.title(f.name,P.foodSub(f));
+  const line=x=>`Bought ${x.times} times, last ${P.dnear(x.last)}`;
+  s.body(h('div',{class:'stack'},h('p',{class:'lead'},one?`Is this your “${list[0].name}”?`:'Is this your …?'),
+    one?h('p',{class:'soft'},line(list[0])):h('div',{class:'answers'},list.map(x=>h('button',{type:'button',class:'ans',onclick:()=>yes(x)},h('span',null,x.name,h('small',null,line(x)))))),
+    h('p',{class:'note'},'The name is from your receipts. Once linked, every receipt brings the values along.')));
+  s.foot(h('div',{class:'btns'},btn('No',no),one&&btn('Yes',()=>yes(list[0]),'main')));
 }
 const finish=ctx=>{closeAll();ctx.after?.()};
 
@@ -231,11 +252,20 @@ const recent=(n=8)=>{
   return [...seen].sort((a,b)=>b[1]-a[1]).map(x=>s.foods[x[0]]).filter(Boolean).slice(0,n);
 };
 // pickFood: a sheet that ends with one food
-function pickFood(title,pick){
-  const s=sheet({title,tall:true});
-  const ctx={pick:f=>{closeTo(s);pick(f)}};
+// with the camera on top when a pack is at hand
+function pickFood(title,pick,{scan,sub}={}){
+  let cam=null;const s=sheet({title,sub,tall:true,onclose:()=>cam?.destroy()});
+  const ctx={pick:(f,linked)=>{closeTo(s);pick(f,linked)}};
   const f=finder({ctx,pick:ctx.pick,start:()=>{const l=recent(12);return l.length?h('div',{class:'rows'},l.map(x=>row({title:x.name,sub:P.foodSub(x),onclick:()=>ctx.pick(x)}))):h('p',{class:'soft'},'Type a name, or at least 8 digits of a barcode.')}});
-  s.body(h('div',{class:'stack'},f.form,f.out));f.input.focus();
+  if(!scan){
+    s.body(h('div',{class:'stack'},f.form,f.out));f.input.focus();
+    s.foot(btn([icon('scan'),'Scan the barcode'],()=>{s.close();pickFood(title,pick,{scan:true,sub})}));return;
+  }
+  const box=h('section',{class:'stage','aria-label':'Camera'}),msg=h('p',{role:'alert',class:'warn err',hidden:true});
+  s.body(h('div',{class:'stack'},box,msg,f.form,f.out));
+  cam=Scanner.mount(box,{busy:()=>App.topSheet()!==s,onCode:code=>openCode(code,ctx),
+    onMessage:t=>{msg.hidden=!t;msg.replaceChildren(...(t?[icon('alert'),h('div',null,t)]:[]))}});
+  cam.start(true);
 }
 const closeTo=s=>{while(App.sheets&&s.open){App.topSheet().close()}};
 

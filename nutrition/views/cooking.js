@@ -1,8 +1,8 @@
 // Cook mode: one large step at a time, timers from the text, then "what was really used".
 (function(){'use strict';
-const {h,icon,sheet,run,closeAll,go}=App;
-const {btn,ib,row,field,input,choice,stepper}=P;
-let full=null,lock=null,tick=0,timers=[],audio=null;
+const {h,icon,sheet,run,toast,closeAll,go}=App;
+const {btn,ib,row,field,input,choice,stepper,amount}=P;
+let full=null,lock=null,tick=0,timers=[],audio=null,used=[]; // used: what was scanned while cooking
 
 const RX=/(\d+(?:[.,]\d+)?)(?:\s*(?:-|–|bis|to)\s*\d+(?:[.,]\d+)?)?\s*(h|hours?|hrs?|std\.?|stunden?|min(?:utes?|uten?|s)?\.?|s|sec(?:onds?)?|sek(?:unden?)?\.?)(?![a-zäöü])/gi;
 function times(text){
@@ -24,7 +24,7 @@ function start(r,n){
   const s=KN.scale(r,n),pages=[null,...r.steps];let at=0;
   const box=h('div',{class:'fbody'}),bar=h('i'),title=h('h2',{tabindex:'-1'}),foot=h('div',{class:'ffoot'});
   full=h('div',{class:'full',role:'dialog','aria-modal':'true','aria-label':'Cooking '+r.name},
-    h('div',{class:'fhead'},title,ib('close','Stop cooking',()=>go('#cook/'+encodeURIComponent(r.id)))),h('div',{class:'prog'},bar),box,foot);
+    h('div',{class:'fhead'},title,btn([icon('scan'),'Scan'],()=>scanUse(r,n,plan(r,n).lines,u=>{put(used,u);if(!at)show()}),'small',{'aria-label':'Scan what you use'}),ib('close','Stop cooking',()=>go('#cook/'+encodeURIComponent(r.id)))),h('div',{class:'prog'},bar),box,foot);
   const timersBox=h('div',{class:'timers'});
   const timerBtn=t=>{const b=h('button',{type:'button',class:'btn timer',onclick:()=>{
     if(!t.end){audio||=window.AudioContext?new AudioContext():null;audio?.resume?.();t.end=Date.now()+t.s*1000;t.rang=false;if(!timers.includes(t))timers.push(t)}else{t.end=0;timers=timers.filter(x=>x!==t)}
@@ -39,11 +39,11 @@ function start(r,n){
     }
   }
   function show(){
-    title.textContent=at?`Step ${at} of ${r.steps.length}`:`Get ready: ${KN.fmt(n)} ${P.plural(n,'portion')}`;
+    title.textContent=at?`Step ${at} of ${r.steps.length}`:`Get ready: ${KN.fmt(n)} ${P.plural(n,'portion')}`;const got=i=>used.find(x=>x.ing===i);
     bar.style.width=100*(at+1)/pages.length+'%';
     const here=perPage[at],others=timers.filter(t=>t.page!==at);
     timersBox.replaceChildren(...[...here,...others].map(timerBtn));
-    box.replaceChildren(...[at?h('p',{class:'steptext'},pages[at]):h('div',{class:'panel'},h('div',{class:'rows'},s.ing.map(i=>row({title:i.n,fig:i.q?P.qfig(i.q,i.u):null})),!s.ing.length&&row({title:'No ingredients listed'}))),timersBox,at<pages.length-1&&h('div',{class:'upnext'},h('b',null,at?'Then':'First'),h('p',null,pages[at+1]))].filter(Boolean));
+    box.replaceChildren(...[at?h('p',{class:'steptext'},pages[at]):h('div',{class:'panel'},h('div',{class:'rows'},s.ing.map((i,j)=>{const u=got(j);return row({title:i.n,sub:u?`Taken: ${P.qty(u.q,u.u)}`:null,fig:i.q?P.qfig(i.q,i.u):null})}),used.filter(x=>x.ing==null).map(u=>row({title:u.name,sub:'Taken as well',fig:P.qfig(u.q,u.u)})),!s.ing.length&&!used.length&&row({title:'No ingredients listed'}))),timersBox,at<pages.length-1&&h('div',{class:'upnext'},h('b',null,at?'Then':'First'),h('p',null,pages[at+1]))].filter(Boolean));
     box.scrollTop=0;paint();
     const last=at===pages.length-1;
     foot.replaceChildren(btn('Back',()=>{at--;show()},'',{disabled:!at}),btn(last?'Finish':'Next',()=>{if(last)finish(r,n);else{at++;show()}},'main'));
@@ -56,25 +56,81 @@ function start(r,n){
   document.getElementById('shell').after(full);document.documentElement.style.overflow='hidden';
   show();title.focus({preventScroll:true});tick=setInterval(paint,500);wake();
 }
-function stop(){clearInterval(tick);timers=[];if(full){full.remove();full=null;document.documentElement.style.overflow=''}lock?.release?.().catch(()=>{});lock=null}
+function stop(){clearInterval(tick);timers=[];used=[];if(full){full.remove();full=null;document.documentElement.style.overflow=''}lock?.release?.().catch(()=>{});lock=null}
 
-// ---- finish: every line says how much and from where ----
-function finish(r,n){
-  const st=P.st(),today=App.today(),sh=sheet({title:'What was really used?',sub:r.name,tall:true});
-  const lines=[],bare=[];
-  for(const i of KN.scale(r,n).ing){
-    if(!i.q){bare.push(i.n);continue}
+// ---- which stock goes into which ingredient ----
+// lines: {name, ing (place in the recipe)|null, foodId, lotId, q, u, lots, scanned}
+function plan(r,n){
+  const st=P.st(),today=App.today(),lines=[],bare=[];
+  KN.scale(r,n).ing.forEach((i,ing)=>{
+    if(!i.q){bare.push({n:i.n,ing});return}
     const lots=KN.available(st,{foodId:i.foodId,name:i.n},today).lots,u=KN.unit(i.u)||'pc';let left=i.q;
     for(const s of lots){
       const f=s.food||P.food(i.foodId),want=Food.conv(f,left,u,s.lot.unit);if(want===null||left<=.0005)continue;
-      const take=Math.min(want,s.q);lines.push({name:i.n,foodId:i.foodId||s.lot.foodId,lotId:s.lot.id,q:+take.toFixed(3),u:s.lot.unit,lots});
+      const take=Math.min(want,s.q);lines.push({name:i.n,ing,foodId:i.foodId||s.lot.foodId,lotId:s.lot.id,q:+take.toFixed(3),u:s.lot.unit,lots});
       left=take>=want-.0005?0:left-Food.conv(f,take,s.lot.unit,u);
     }
-    if(left>.0005)lines.push({name:i.n,foodId:i.foodId,lotId:null,q:+left.toFixed(3),u,lots});
-  }
+    if(left>.0005)lines.push({name:i.n,ing,foodId:i.foodId,lotId:null,q:+left.toFixed(3),u,lots});
+  });
+  for(const u of used)place(lines,u);
+  return{lines,bare};
+}
+const put=(list,u)=>{const i=list.findIndex(x=>x.lotId?x.lotId===u.lotId:!u.lotId&&x.foodId===u.foodId);if(i<0)list.push(u);else list[i]=u};
+// One stock stands in one line only: a scan changes the line it belongs to, or takes the place of the ingredient it was used for.
+function place(lines,u){
+  let at=u.lotId?lines.findIndex(l=>l.lotId===u.lotId):lines.findIndex(l=>l.scanned&&!l.lotId&&l.foodId===u.foodId);
+  if(at<0&&u.ing!=null){at=lines.findIndex(l=>l.ing===u.ing&&!l.scanned);if(at>=0)for(let i=lines.length-1;i>at;i--)if(lines[i].ing===u.ing&&!lines[i].scanned)lines.splice(i,1)}
+  const line={...u,ing:at<0?u.ing:lines[at].ing,name:at<0?u.name:lines[at].name,scanned:true};
+  if(at<0)lines.push(line);else lines[at]=line;
+}
+// ---- scan a pack while cooking: which stock, for which ingredient, how much ----
+const words=t=>t.toLowerCase().normalize('NFD').replace(/[^a-z\s]/g,'').split(/\s+/).filter(w=>w.length>3);
+const like=(a,b)=>words(a).some(x=>words(b).some(y=>x.includes(y)||y.includes(x)));
+function scanUse(r,n,lines,done){
+  Food.pickFood('Scan what you use',(f,linked)=>{
+    const lots=()=>KN.available(P.st(),{foodId:f.id,name:f.name},App.today()).lots.filter(x=>x.lot.kind==='food');
+    // stock that came from a receipt may not know its food yet
+    const open=lots().length?[]:KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='food'&&!x.lot.foodId&&x.state!=='blocked');
+    if(!open.length)return howMuch(r,n,f,lots(),lines,done,linked);
+    open.sort((a,b)=>like(b.lot.name,f.name)-like(a.lot.name,f.name));
+    const s=sheet({title:'Which of these is it?',sub:f.name});
+    s.body(h('div',{class:'stack'},h('div',{class:'rows'},open.map(x=>row({title:x.lot.name,sub:P.LOC[x.lot.loc],fig:P.qfig(x.q,x.lot.unit),onclick:()=>{
+      if(run({t:'mark.link',name:x.lot.name,foodId:f.id},{say:'Linked. The values are now stored for good.',sheet:s})){s.close();howMuch(r,n,f,lots(),lines,done,true)}}}))),
+      h('p',{class:'note'},'It is remembered, so the next scan finds it at once.')));
+    s.foot(btn('None of these',()=>{s.close();howMuch(r,n,f,[],lines,done)}));
+  },{scan:true,sub:r.name});
+}
+function howMuch(r,n,f,lots,lines,done,linked){
+  const mine=lines.find(l=>lots.some(x=>x.lot.id===l.lotId))||lines.find(l=>l.foodId===f.id),lot=lots.find(x=>x.lot.id===mine?.lotId)||lots[0]||null;
+  f=P.food(f.id)||f;
+  const s=sheet({title:f.name,sub:lot?`${P.LOC[lot.lot.loc]}, ${P.qty(lot.q,lot.lot.unit)} left`:'Not in the pantry'});
+  const ings=KN.scale(r,n).ing,same=mine?.ing??ings.findIndex(i=>i.foodId===f.id||!i.foodId&&(like(i.n,f.name)||lot&&like(i.n,lot.lot.name)));
+  const forI=h('select',{class:'in'},ings.map((i,j)=>h('option',{value:j},i.n+(i.q?', '+P.qty(i.q,KN.unit(i.u)||'pc'):''))),h('option',{value:''},'Something extra'));
+  forI.value=same>=0?same:'';
+  const base=lot?lot.lot.unit:f.per,units=[...(lot?[[base,base==='pc'?'piece':base]]:[]),...P.unitsFor(f).filter(u=>!lot||u[0]!==base&&Food.conv(f,1,u[0],base)!==null)];
+  const need=()=>{const i=ings[forI.value];if(forI.value===''||!i?.q)return null;const v=Food.conv(f,i.q,KN.unit(i.u)||'pc',base);return v===null?null:+v.toFixed(3)};
+  const q0=mine&&mine.u===base?mine.q:need();
+  const a=amount({food:f,units,q:q0??(['g','ml'].includes(base)?100:1),u:base,label:'How much',result:(q,u)=>{
+    if(q===null)return 'Enter an amount.';if(!lot)return P.resultLine(f,q,u);
+    const x=Food.conv(f,q,u,base);return x>lot.q+.001?`Only ${P.qty(lot.q,base)} there.`:x>=lot.q-.001?'All of it':`${P.qty(+(lot.q-x).toFixed(2),base)} stays`}});
+  forI.addEventListener('change',()=>{const v=need();if(v)a.set(v,base)});
+  s.body(h('div',{class:'stack'},linked&&h('p',{class:'note'},'Linked. The values are now stored for good.'),a.el,ings.length>0&&field('Used for',forI)));
+  s.foot(btn('Use it',()=>{
+    const g=a.get();if(!g)return s.error('Enter an amount above 0.');
+    const x=lot?Food.conv(f,g.q,g.u,base):g.q;
+    if(lot&&x>lot.q+.001)return s.error(`Only ${P.qty(lot.q,base)} there.`);
+    s.close();done({name:f.name,ing:forI.value===''?null:+forI.value,foodId:f.id,lotId:lot?.lot.id||null,q:+x.toFixed(3),u:lot?base:g.u,lots});
+    if(!App.sheets)toast(`${f.name}: ${P.qty(g.q,g.u)}`);
+  },'main'));
+}
+
+// ---- finish: every line says how much and from where ----
+function finish(r,n){
+  const today=App.today(),sh=sheet({title:'What was really used?',sub:r.name,tall:true}),{lines,bare}=plan(r,n);
   const box=h('div',{class:'ings'}),inc=h('p',{class:'note'});
+  const loose=()=>bare.filter(b=>!lines.some(l=>l.ing===b.ing)).map(b=>b.n);
   const incomplete=()=>{const l=[...new Set(lines.filter(x=>x.q&&KN.nutrients(P.food(x.foodId),x.q,x.u).kcal===null).map(x=>x.name))];
-    inc.textContent=[l.length&&P.track()!=='none'?`No values for ${P.list(l)}, so the values of this dish stay incomplete.`:'',bare.length?`Not counted, because the recipe gives no amount: ${P.list(bare)}.`:''].filter(Boolean).join(' ')};
+    inc.textContent=[l.length&&P.track()!=='none'?`No values for ${P.list(l)}, so the values of this dish stay incomplete.`:'',loose().length?`Not counted, because the recipe gives no amount: ${P.list(loose())}.`:''].filter(Boolean).join(' ')};
   const drawLines=()=>{box.replaceChildren(...lines.map((x,j)=>{
     const unit=h('span',{class:'uni'},x.u==='pc'?'pc':x.u);
     const q=input({class:'in num',inputmode:'decimal',value:KN.fmt(x.q,3),'aria-label':`Amount of ${x.name}`,oninput:()=>{x.q=KN.parseNum(q.value);x.bad=x.q===null;q.setAttribute('aria-invalid',x.bad);incomplete()}});
@@ -96,7 +152,7 @@ function finish(r,n){
   const upd=()=>{const x=over();rest.className='result'+(x<0?' bad':'');rest.textContent=x<0?'More eaten than made.':x?`${P.qty(x,'portion')} left to store`:'Nothing left to store'};upd();
   const count=(t,s)=>h('div',{class:'row'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,t)),s.el));
   const add=btn('Something else',()=>Food.pickFood('What else was used?',f=>{const lots=KN.available(P.st(),{foodId:f.id,name:f.name},today).lots;lines.push({name:f.name,foodId:f.id,lotId:null,q:100,u:f.per,lots});drawLines()}));
-  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add),inc,
+  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add,btn([icon('scan'),'Scan'],()=>scanUse(r,n,lines,u=>{place(lines,u);drawLines()}))),inc,
     h('div',{class:'rows sep'},count('Portions made',made),count('Eaten now by me',me),count('Eaten now by others',ot)),rest,meal.el,loc.el,date.el));
   sh.foot(btn('Save',()=>{
     if(over()<0)return sh.error('More eaten than made. Check the portions.');

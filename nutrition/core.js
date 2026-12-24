@@ -8,7 +8,7 @@ const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const LOCS = ['pantry', 'fridge', 'freezer'];
 const LOT_UNITS = ['g', 'ml', 'pc', 'portion'];
 const WHY = ['add', 'eat', 'cook', 'waste', 'correct', 'split', 'undo'];
-const TABLES = ['foods', 'diary', 'lots', 'recipes', 'shop', 'buys', 'hints'];
+const TABLES = ['foods', 'diary', 'lots', 'recipes', 'shop', 'buys', 'hints', 'marks'];
 const MASS = { g: 1, kg: 1000, dag: 10 };
 const VOLUME = { ml: 1, cl: 10, dl: 100, l: 1000, tbsp: 15, tsp: 5 };
 const ALIASES = { el: 'tbsp', tl: 'tsp', stk: 'pc', 'stück': 'pc', pcs: 'pc', pkg: 'pack', pck: 'pack', liter: 'l' };
@@ -354,7 +354,8 @@ function pickLots(state, foodId, q, u, today) {
 
 // A draft of the state: a table is copied the first time it is written, records are replaced, never edited.
 function draft(state, op, now) {
-  const next = { ...state };
+  // documents saved before receipts existed have no marks table yet
+  const next = { ...state, marks: state.marks || {} };
   const copied = new Set();
   let serial = 0;
   const table = name => {
@@ -461,7 +462,12 @@ function addEntry(tx, op) {
   return tx.put('diary', { id, ...base, name, foodId: foodId || null, lotId: lot ? lot.id : null, q, u, n, moveIds, at: tx.now, up: tx.now });
 }
 
-const takenBy = (tx, entry) => r3(-entry.moveIds.reduce((s, id) => s + (get(tx.state.moves, id)?.q || 0), 0));
+// A move made before its lot changed from pieces to g/ml still counts in pieces.
+const inLotUnit = (lot, m) => (lot?.converted && m.at <= lot.converted.at ? m.q * lot.converted.factor : m.q);
+const takenBy = (tx, entry) => r3(-entry.moveIds.reduce((s, id) => {
+  const m = get(tx.state.moves, id);
+  return m ? s + inLotUnit(get(tx.state.lots, m.lotId), m) : s;
+}, 0));
 
 // How much bigger the new amount is than the old one, judged by the entry's own units.
 function ratio(tx, entry, q, u) {
@@ -531,7 +537,134 @@ function useIngredient(tx, use, batchId) {
   return nutrients(food, q, use.u);
 }
 
+/* ---------- receipts: remembered names and linking ---------- */
+
+// The id under which a receipt name is remembered; '' for a name without content.
+const markId = name => (norm(name) ? 'm:' + norm(name) : '');
+const markOf = (state, name) => get(state.marks, markId(name));
+const hasReceipt = (state, rid) => !!rid && Object.values(state.buys).some(b => b.rid === rid);
+const count = c => (c === undefined || c === null ? 1 : Number.isInteger(c) && c > 0 ? c : fail('bad_quantity', 'The count must be a whole number.'));
+// negative is allowed: returned deposit or a correction entered by hand
+const price = c => (c === undefined || c === null ? null : Number.isSafeInteger(c) ? c : fail('bad_input', 'A price is a whole number of cents.'));
+
+function putMark(tx, name, fields) {
+  const id = markId(name);
+  if (!id) return;
+  const old = get(tx.state.marks, id);
+  tx.put('marks', { one: null, loc: 'pantry', stock: true, foodId: null, ...old, ...fields, id, name: text(name), at: old ? old.at : tx.now, up: tx.now });
+}
+
+// What one bought item holds, or what was known before; a plain count of pieces says nothing.
+function oneOf(food, q, u, n, old) {
+  if (q === null) return old;
+  const c = unit(u);
+  if (c === 'pc') return q === n ? old : { q: r3(q / n), u: 'pc' };
+  const b = toBase(food, q, c);
+  return b ? { q: r3(b.q / n), u: b.u } : old;
+}
+
+// Gives a lot without food its food. Pieces become g/ml when one piece is one pack of the food.
+function linkLot(tx, lot, food) {
+  const patch = { foodId: food.id };
+  const pack = food.pack;
+  if (lot.unit === 'pc' && pack && pack.q > 0) {
+    let size = null;
+    if (unit(pack.u) !== 'pc') size = toBase(food, 1, 'pack');
+    // a name that already counted pieces ("10ER") is not multiplied a second time
+    else if (markOf(tx.state, lot.name)?.one?.u !== 'pc') size = { q: pack.q, u: 'pc' };
+    if (size && size.q > 0) {
+      const have = lotQty(tx.state, lot.id);
+      move(tx, lot.id, have * size.q - have, 'correct', lot.id);
+      Object.assign(patch, { unit: size.u, converted: { at: tx.now, factor: size.q } });
+    }
+  }
+  tx.update('lots', lot, patch);
+}
+
+// Stock of one receipt row; q null means "so many pieces".
+function rowAmount(row) {
+  const n = count(row.count);
+  if (row.q === undefined || row.q === null) return { n, q: n, u: 'pc', given: null };
+  const q = positive(row.q);
+  return { n, q, u: knownUnit(row.u), given: q };
+}
+
+function addRow(tx, row, head) {
+  if (!isObj(row)) fail('bad_input', 'A row is needed.');
+  const name = text(row.name);
+  if (!name) fail('bad_input', 'A name is needed.');
+  const { n, q, u, given } = rowAmount(row);
+  const cents = price(row.cents);
+  const loc = place(row.loc || 'pantry');
+  const food = row.foodId ? useFood(tx, row.foodId) : null;
+  const foodId = food ? food.id : null;
+  const item = row.itemId ? need(tx, 'shop', row.itemId) : null;
+  let buyId = null;
+  if (head.kind === 'receipt') {
+    buyId = tx.create('buys', { name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid }).id;
+  }
+  if (item) settleItem(tx, item, food, q, u);
+  const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d }).id : null;
+  if (row.mark !== false) {
+    const old = markOf(tx.state, name);
+    putMark(tx, name, { foodId, one: oneOf(food, given, u, n, old?.one || null), loc, stock: !!row.stock });
+  }
+  return { buyId, lotId };
+}
+
 const OPS = {
+  'receipt.add'(tx, op) {
+    if (!['receipt', 'haul'].includes(op.kind)) fail('bad_input', 'Unknown kind of receipt.');
+    if (!Array.isArray(op.rows) || !op.rows.length || op.rows.length > 500) fail('bad_input', 'Rows are needed.');
+    const haul = op.kind === 'haul';
+    const rid = haul ? null : text(op.rid) || null;
+    if (!op.again && hasReceipt(tx.state, rid)) fail('repeat', 'This receipt was added before.');
+    const d = haul && !op.d ? tx.today : needDate(op.d);
+    const head = { kind: op.kind, rid, d, store: text(op.store) || null };
+    const done = op.rows.map(row => addRow(tx, row, head));
+    return { buys: done.map(x => x.buyId).filter(Boolean), lots: done.map(x => x.lotId).filter(Boolean) };
+  },
+  'buy.del'(tx, { buyId }) {
+    need(tx, 'buys', buyId);
+    tx.remove('buys', buyId);
+    return { id: buyId };
+  },
+  'buy.edit'(tx, op) {
+    const buy = need(tx, 'buys', op.buyId);
+    const patch = {};
+    if (op.cents !== undefined) patch.cents = price(op.cents);
+    if (op.d !== undefined) patch.d = needDate(op.d);
+    if (op.store !== undefined) patch.store = text(op.store) || null;
+    if (op.name !== undefined) patch.name = text(op.name) || fail('bad_input', 'A name is needed.');
+    tx.update('buys', buy, patch);
+    return { id: buy.id };
+  },
+  'lot.link'(tx, { lotId, foodId }) {
+    const lot = need(tx, 'lots', lotId);
+    if (lot.kind !== 'food' || (lot.foodId && lot.foodId !== foodId)) fail('bad_input', 'This stock already has its food.');
+    if (lot.foodId) return { id: lot.id };
+    const food = useFood(tx, foodId);
+    if ((lot.unit === 'g' || lot.unit === 'ml') && lot.unit !== food.per) fail('bad_unit', `This food is measured in ${food.per}.`);
+    linkLot(tx, lot, food);
+    return { id: lot.id };
+  },
+  'mark.link'(tx, { name, foodId }) {
+    const id = markId(name);
+    if (!id) fail('bad_input', 'A name is needed.');
+    const food = useFood(tx, foodId);
+    const lots = Object.values(tx.state.lots).filter(l => l.kind === 'food' && !l.foodId && markId(l.name) === id);
+    const buys = Object.values(tx.state.buys).filter(b => !b.foodId && markId(b.name) === id);
+    for (const lot of lots) linkLot(tx, lot, food);
+    for (const buy of buys) tx.update('buys', buy, { foodId: food.id });
+    const old = markOf(tx.state, name);
+    putMark(tx, name, { foodId: food.id, ...(old || !lots.length ? {} : { loc: lots[lots.length - 1].loc }) });
+    return { lots: lots.map(l => l.id), buys: buys.map(b => b.id) };
+  },
+  'mark.unlink'(tx, { name }) {
+    const mark = markOf(tx.state, name);
+    if (mark) tx.update('marks', mark, { foodId: null });
+    return { id: mark ? mark.id : null };
+  },
   'food.save'(tx, { food }) {
     if (!text(food?.name)) fail('bad_input', 'A food needs a name.');
     const id = food.id || tx.newId();
@@ -759,7 +892,7 @@ function week(state, mondayYmd) {
   const cooked = moves.filter(m => m.why === 'cook' && m.q > 0 && inWeek(state.lots[m.lotId]?.cooked)).length;
   const wasted = moves.filter(m => m.why === 'waste' && inWeek(ymd(m.at))).map(m => {
     const lot = state.lots[m.lotId];
-    return { lotId: m.lotId, name: lot.name, q: -m.q, u: lot.unit, d: ymd(m.at) };
+    return { lotId: m.lotId, name: lot.name, q: -r3(inLotUnit(lot, m)), u: lot.unit, d: ymd(m.at) };
   });
   return {
     loggedDays, avg: divideSum(sumN(entries.map(e => e.n)), loggedDays || 1), cooked,
@@ -843,6 +976,71 @@ function suggest(state, today, { maxMin } = {}) {
       (a.recipe.total ?? 1e9) - (b.recipe.total ?? 1e9) || a.recipe.name.localeCompare(b.recipe.name));
 }
 
+/* ---------- standard items ---------- */
+
+// Bought in two different purchases (receipts, else days). Derived every time, never stored.
+function standards(state) {
+  const groups = new Map();
+  for (const buy of Object.values(state.buys)) {
+    const mark = markOf(state, buy.name);
+    const found = findFood(state, buy.foodId) || findFood(state, mark?.foodId);
+    const key = found ? 'f:' + found.id : 'n:' + norm(buy.name);
+    const g = groups.get(key) || { key, food: found, buys: [], purchases: new Set() };
+    g.buys.push(buy);
+    g.purchases.add(buy.rid || 'd:' + buy.d);
+    groups.set(key, g);
+  }
+  const lots = Object.values(state.lots).sort((a, b) => a.at - b.at);
+  const shop = Object.values(state.shop);
+  const out = [];
+  for (const { key, food, buys, purchases } of groups.values()) {
+    if (purchases.size < 2) continue;
+    const newest = buys.sort((a, b) => a.d.localeCompare(b.d) || a.at - b.at)[buys.length - 1];
+    const ids = new Set(buys.map(b => markId(b.name)));
+    const mark = [...buys].reverse().map(b => markOf(state, b.name)).find(Boolean) || null;
+    const lot = lots.filter(l => (food && l.foodId === food.id) || ids.has(markId(l.name))).pop();
+    // household goods are not standard food items
+    if (mark ? !mark.stock : !food && !lot) continue;
+    out.push({
+      key, name: newest.name, foodId: food ? food.id : null, food, times: purchases.size, last: newest.d,
+      one: mark?.one || null, loc: mark?.loc || lot?.loc || 'pantry',
+      aisle: food?.aisle || shop.find(i => i.aisle && ids.has(markId(i.name)))?.aisle || ''
+    });
+  }
+  return out.sort((a, b) => b.times - a.times || b.last.localeCompare(a.last) || a.name.localeCompare(b.name));
+}
+
+const SIZE_WORD = /\b(?:\d+\s*x\s*)?\d+(?:[.,]\d+)?\s*(?:kg|dag|g|ml|cl|l|er|stk)\b/g;
+const words = s => norm(s).replace(SIZE_WORD, ' ').split(/[^a-z0-9]+/).filter(w => w.length > 1 && !/^\d+$/.test(w));
+const sizeOf = s => parseQty(norm(s).match(/(?:\d+\s*x\s*)?\d+(?:[.,]\d+)?\s*(?:kg|dag|g|ml|cl|l)\b/)?.[0]);
+
+// How well one word of a receipt name fits a word of the product: whole, shortened, or part of a compound.
+function wordFit(short, full) {
+  if (short === full) return 1;
+  if (short.length >= 3 && full.startsWith(short)) return 0.8;
+  if (full.length >= 4 && short.includes(full)) return 0.6;
+  return short.length >= 4 && full.includes(short) ? 0.6 : 0;
+}
+
+function standardFor(state, food) {
+  const own = words(`${food?.name || ''} ${food?.de || ''}`);
+  const brand = words(food?.brand || '');
+  const pack = food?.pack ? toBase(food, 1, 'pack') : null;
+  const out = [];
+  for (const s of standards(state)) {
+    if (s.foodId) continue;
+    const parts = words(s.name);
+    const fit = (w, list) => Math.max(0, ...list.map(x => wordFit(w, x)));
+    const inName = parts.map(w => fit(w, own));
+    if (!inName.some(Boolean)) continue;
+    let score = parts.reduce((sum, w, i) => sum + Math.max(inName[i], fit(w, brand)), 0) / parts.length;
+    const size = s.one || sizeOf(s.name);
+    if (pack && size && size.u === pack.u) score += Math.abs(size.q - pack.q) < 0.5 ? 0.5 : -0.2;
+    if (score >= 0.4) out.push({ ...s, score: round(score, 3) });
+  }
+  return out.sort((a, b) => b.score - a.score || b.times - a.times).slice(0, 5);
+}
+
 /* ---------- shopping text and hints ---------- */
 
 function shopText(state) {
@@ -870,7 +1068,7 @@ function hints(state, today) {
   if (soon.length) add('soon', `Check the date: ${names(soon)}`, 'review');
   const portions = inStock.filter(s => s.lot.kind === 'batch' && s.state !== 'blocked');
   if (portions.length) add('portions', `Cooked portions in stock: ${names(portions)}`, 'portions');
-  const records = [...TABLES.filter(t => t !== 'hints').flatMap(t => Object.values(state[t]))];
+  const records = [...TABLES.filter(t => t !== 'hints').flatMap(t => Object.values(state[t] || {}))];
   const since = state.profile.backupAt || Math.min(...records.map(r => r.at).filter(Boolean));
   if (records.length && Number.isFinite(since) && daysSince(since, today) >= 14) add('backup', 'No backup for two weeks or more.', 'backup');
   const lastMove = Math.max(...Object.values(state.moves).map(m => m.at));
@@ -899,7 +1097,9 @@ const VALID = {
   lots: r => isStr(r.name) && LOT_UNITS.includes(r.unit) && isObj(r.date) && (r.date.d === null || isYmd(r.date.d)),
   recipes: r => isStr(r.name) && Array.isArray(r.ing) && r.ing.every(isObj) && Array.isArray(r.steps),
   shop: r => isStr(r.name) && Array.isArray(r.need) && (r.q === null || isNum(r.q)),
-  buys: r => isStr(r.name) && isYmd(r.d) && (r.cents === null || Number.isInteger(r.cents)) && isNum(r.q),
+  buys: r => isStr(r.name) && isYmd(r.d) && (r.cents === null || Number.isInteger(r.cents)) && isNum(r.q) && strOrNull(r.rid),
+  marks: r => r.id.startsWith('m:') && isStr(r.name) && strOrNull(r.foodId) && LOCS.includes(r.loc) && typeof r.stock === 'boolean' &&
+    (r.one === null || (isObj(r.one) && isNum(r.one.q) && r.one.q > 0 && ['g', 'ml', 'pc'].includes(r.one.u))),
   hints: () => true,
   moves: r => isStr(r.lotId) && isNum(r.q) && WHY.includes(r.why)
 };
@@ -908,7 +1108,8 @@ function checkFile(file) {
   const bad = () => fail('bad_input', 'This is not a valid KogsNutrition backup.');
   if (isStr(file)) { try { file = JSON.parse(file); } catch { bad(); } }
   if (!isObj(file) || file.app !== 'KogsNutrition' || file.v !== 1 || !isObj(file.state)) bad();
-  const s = file.state;
+  // backups made before receipts existed have no marks
+  const s = { ...file.state, marks: file.state.marks === undefined ? {} : file.state.marks };
   for (const [name, valid] of Object.entries(VALID)) {
     if (!isObj(s[name])) bad();
     for (const [id, r] of Object.entries(s[name])) {
@@ -1025,7 +1226,8 @@ const KN = {
   day, days, week,
   scale, recipeN, missing, suggest, shopText, hints,
   ymd, addDays, monday,
-  exportData, mergeData, recipesFromKalender, recipesToKalender
+  exportData, mergeData, recipesFromKalender, recipesToKalender,
+  normName: norm, markId, hasReceipt, standards, standardFor
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = KN; else root.KN = KN;
 })(typeof self !== 'undefined' ? self : this);
