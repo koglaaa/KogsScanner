@@ -51,7 +51,7 @@ async function openCode(code,ctx={}){
     if(r.kind==='found')return confirmNew(s,r.food,r.warnings,ctx);
     if(r.kind==='not_found'){fillForm(s,{code:c.code,ctx,title:'New product',intro:'This product is not in Open Food Facts. Enter it from the label. The barcode is kept.'});return}
     const off=r.kind==='offline';
-    s.body(h('div',{class:'stack'},warn(off?'There is no connection. This product is not saved on this device yet.':r.kind==='invalid'?r.reason:'Open Food Facts is not reachable at the moment. The product may well be in it.'),
+    s.body(h('div',{class:'stack'},warn(r.say?r.say:off?'There is no connection. This product is not saved on this device yet.':r.kind==='invalid'?r.reason:'Open Food Facts is not reachable at the moment. The product may well be in it.'),
       h('p',{class:'soft'},'Try again, or enter the values from the label now.')));
     const again=btn('Search again',async()=>{again.disabled=true;again.textContent='Trying…';await go()},'main');
     s.foot(h('div',{class:'btns'},btn('Type in the values',()=>fillForm(s,{code:c.code,ctx,title:'New product'})),again));
@@ -243,7 +243,7 @@ function finder({ctx,start,pick,own,placeholder='Name of a food'}){
     out.replaceChildren(h('p',{class:'soft',role:'status'},'Searching Open Food Facts…'));
     const r=await App.off.search(t);
     if(q.value.trim()!==t||!out.isConnected)return;
-    const msg=r.kind==='found'?null:r.kind==='not_found'?`Nothing found for “${t}”.`:r.kind==='offline'?'There is no connection. Saved foods and basic foods can still be found.':r.kind==='invalid'?r.reason:'Open Food Facts is not reachable at the moment. Try again in a minute.';
+    const msg=r.kind==='found'?null:r.kind==='not_found'?`Nothing found for “${t}”.`:r.say?r.say+' Saved foods and basic foods are found here.':r.kind==='offline'?'There is no connection. Saved foods and basic foods can still be found.':r.kind==='invalid'?r.reason:'Open Food Facts is not reachable at the moment. Try again in a minute.';
     const online=(r.foods||[]).map(f=>P.foodByCode(f.code)||f);
     out.replaceChildren(msg?h('p',{class:'soft'},msg):'',h('div',{class:'rows'},online.map(f=>row({title:f.name,sub:P.foodSub(f),fig:f.n.kcal!==null&&P.track()!=='none'?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,
       onclick:()=>P.st().foods[f.id]?pick(f):openNew(f,ctx,pick)})),

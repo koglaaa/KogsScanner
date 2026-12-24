@@ -3,20 +3,24 @@
 const {h,toast}=App;
 const {btn,panel,field,input}=P;
 const KEY='kogsnutrition-sync'; // address, key, last rev and time; never part of the data, the backup or the code
+const HOST=window.HOST;
+// inside Morrow there is nothing to enter: Morrow knows the sheet and answers in place of the web app of the sheet
+const mine=c=>({...c,url:'morrow',key:'morrow'});
+const talk=HOST?async(url,o)=>{const r=await HOST.ask('sheet',o.body);return{json:async()=>JSON.parse(r)}}:(...a)=>fetch(...a);
 let cfg=null,client=null,pics=null,status=null,picStatus=null,picAsked=0,timer=0,picTimer=0,wired=false;
 
-const load=()=>{try{const c=JSON.parse(localStorage.getItem(KEY));return c&&cleanUrl(c.url)&&c.key?c:null}catch{return null}};
+const load=()=>{if(HOST&&!HOST.sync)return null;try{if(HOST)return mine(JSON.parse(localStorage.getItem(KEY))||{rev:0,at:null});const c=JSON.parse(localStorage.getItem(KEY));return c&&cleanUrl(c.url)&&c.key?c:null}catch{return null}};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(cfg));return true}catch{return false}};
 function cleanUrl(t){try{const u=new URL(String(t).trim());return u.origin==='https://script.google.com'&&/^\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/.test(u.pathname)?u.origin+u.pathname:null}catch{return null}}
 
 function connect(){
   cfg=load();client=pics=status=picStatus=null;picAsked=0;if(!cfg)return;
   const mine=cfg,alive=()=>{if(cfg!==mine)throw Object.assign(new Error('off'),{code:'off'})};
-  client=Sync.create({url:mine.url,key:mine.key,app:'nutrition',fetch:(...a)=>fetch(...a),read:()=>Store.fresh(),write:s=>{alive();Store.merge(s)},
+  client=Sync.create({url:mine.url,key:mine.key,app:'nutrition',fetch:talk,read:()=>Store.fresh(),write:s=>{alive();Store.merge(s)},
     pack:s=>KN.exportData(s,Date.now()),merge:(s,f)=>KN.mergeData(s,f).state,load:()=>mine.rev,save:rev=>{alive();mine.rev=rev;save()},
-    onStatus:s=>{if(cfg!==mine)return;if(s.state==='ok'){mine.at=s.at;save()}status=s;show()}});
+    onStatus:s=>{if(cfg!==mine)return;if(s.state==='ok'){mine.at=s.at;save()}status=s;show();if(HOST)App.notice()}});
   // Pictures travel by themselves, in a tab of their own: they are large, and if they fail the food data still goes through.
-  pics=Sync.create({url:mine.url,key:mine.key,app:'recipe-pictures',fetch:(...a)=>fetch(...a),read:()=>Pictures.state(),write:s=>{alive();Pictures.take(s.pictures,true).catch(()=>{})},
+  pics=Sync.create({url:mine.url,key:mine.key,app:'recipe-pictures',fetch:talk,read:()=>Pictures.state(),write:s=>{alive();Pictures.take(s.pictures,true).catch(()=>{})},
     merge:(s,f)=>Pictures.join(s,f?.state?.pictures),pack:s=>({app:'KogsNutrition',v:1,state:s}),
     load:()=>mine.picRev||0,sent:mine.picSent,save:(rev,sent)=>{alive();mine.picRev=rev;mine.picSent=sent;save()},
     onStatus:s=>{if(cfg!==mine||s.state==='busy')return;picStatus=s;show()}});
@@ -26,16 +30,19 @@ const run=async all=>{if(!client)return;const p=pics;await client.sync();
   if(p&&p===pics&&(all===true||Date.now()-picAsked>300000)){picAsked=Date.now();await p.sync()}};
 function start(){
   connect();run();
+  // without a sheet Morrow still wants to know what is new, for its Today page
+  if(HOST&&!HOST.sync){let t=0;const tell=first=>HOST.send({op:'summary',arg:{first:first===true,text:JSON.stringify(KN.exportData(Store.state,Date.now()))}});tell(true);Store.on(()=>{clearTimeout(t);t=setTimeout(tell,1500)})}
   if(wired)return;wired=true;
   Store.on((s,remote)=>{if(!client||remote===true)return;clearTimeout(timer);timer=setTimeout(run,1500)});
   Pictures.on(remote=>{if(client&&remote!==true){clearTimeout(picTimer);picTimer=setTimeout(run,1500,true)}});
   document.addEventListener('visibilitychange',run);addEventListener('online',run);
-  setInterval(()=>{if(!document.hidden)run()},60000);
+  HOST?.on('sheet',run); // Morrow looks at the sheet every minute and says when it changed
+  setInterval(()=>{if(!document.hidden)run()},HOST?300000:60000);
 }
 function disconnect(){clearTimeout(timer);clearTimeout(picTimer);cfg=client=pics=status=picStatus=null;try{localStorage.removeItem(KEY)}catch{}}
 
 // Every line about a failed round begins with "Not sent", so it can't be read as done.
-const WHY={key:'the key is not right',busy:'Google is busy, will try again',damaged:'the copy in the sheet is damaged; nothing here was changed',
+const WHY={notab:'they go out after your iPhone has synced once',connector:'Morrow cannot reach Google Sheets. The line at the top of this page says why',key:'the key is not right',busy:'Google is busy, will try again',damaged:'the copy in the sheet is damaged; nothing here was changed',
   bad_input:'the copy in the sheet is damaged; nothing here was changed',full:'the storage of this browser is full'};
 function line(){
   if(!cfg)return 'Off';
@@ -66,7 +73,16 @@ const alone=()=>!cfg&&['lots','diary','buys','shop'].some(t=>Object.keys(Store.s
 const ALONE='This copy of the app is not connected to your other devices';
 const ALONE_WHY='Safari, the Home Screen icon and the browser inside the Claude app each keep their own data. Turn on Sync here to join them.';
 
+// nothing here yet and the first round is still running
+const waiting=()=>!!cfg&&!cfg.at&&(!status||status.state==='busy')&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.foods).length;
+function inside(){
+  if(!cfg)return panel({title:'No Google Sheet connected'},h('div',{class:'pbody stack'},h('p',null,'What you enter is kept in Morrow on this device only. Choose “Connect a Google Sheet” at the top of this page, and it is the same on your iPhone.'),h('p',{class:'holds'},holds())));
+  return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),h('p',{class:'picline',role:'status'},picLine()),h('p',{class:'holds'},holds()),
+      h('p',null,'Changes go to your sheet after a moment, and changes from your iPhone arrive here within a minute.'),h('div',{class:'btns'},btn('Sync now',()=>run(true),'main')))),
+    panel(null,h('div',{class:'pbody prose'},h('p',null,'If the same entry is changed on two devices, the later change counts.')))];
+}
 function page(){
+  if(HOST)return inside();
   if(cfg)return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),h('p',{class:'picline',role:'status'},picLine()),h('p',{class:'holds'},holds()),
       h('p',null,'Changes go out by themselves after a moment, and every minute the app looks for changes from your other devices.'),
       h('div',{class:'btns'},btn('Sync now',()=>run(true),'main'),btn('Turn off sync here',()=>{disconnect();toast('Sync is off. The data stays here.');App.redraw()})))),
@@ -82,5 +98,5 @@ function page(){
     field('Web app address',url),field('Key',key,'both are in the tab “Key” of your sheet'),err,h('p',{class:'note'},'Kept in this copy of the app only. Enter both on every device, and on the iPhone once in Safari and once in the app on the Home Screen.'),
     h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Turn on sync'))));
 }
-window.Syncing={start,disconnect,line,page,on:()=>!!cfg,alone,ALONE,ALONE_WHY};
+window.Syncing={start,waiting,disconnect,line,page,on:()=>!!cfg,alone,ALONE,ALONE_WHY};
 })();

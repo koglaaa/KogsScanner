@@ -13,6 +13,7 @@ let ready=null;
 const script=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();no(new Error('load'))};document.head.append(s)});
 function load(){
   return ready||=(async()=>{
+    if(window.HOST&&typeof ZXingWASM==='undefined')await HOST.load('barcode');
     if(typeof ZXING_WASM_B64==='undefined')await script('../zxing-wasm-data.js');
     if(typeof ZXingWASM==='undefined')await script('../zxing-reader.js');
     await ZXingWASM.prepareZXingModule({overrides:{wasmBinary:Uint8Array.from(atob(ZXING_WASM_B64),c=>c.charCodeAt(0)).buffer},fireImmediately:true});
@@ -79,7 +80,7 @@ function mount(box,{onCode,onMessage,busy=()=>false}){
 
   // Some in-app browsers block live video at once, with no question. There this becomes a photo scanner, and stays one for a week.
   function photoMode(){photoOnly=true;idle.classList.add('photo');photoT.textContent='Scan with a photo';intro.textContent=INTRO.photo}
-  try{if(Date.now()-localStorage.getItem(LIVE)<WEEK)photoMode()}catch{}
+  if(window.HOST)photoMode();else try{if(Date.now()-localStorage.getItem(LIVE)<WEEK)photoMode()}catch{}
 
   async function start(auto){
     if(dead||stream)return;

@@ -74,7 +74,7 @@ function create({ fetch = root.fetch?.bind(root), now = Date.now, storage = defa
       try {
         res = await fetch(url, { signal: abort.signal });
       } catch (e) {
-        return e?.name === 'AbortError' ? unavailable(10) : { kind: 'offline' };
+        return e?.name === 'AbortError' ? unavailable(10) : { kind: 'offline', ...(e?.say && { say: e.say }) };
       }
       let body = null;
       try { body = await res.json(); } catch { /* HTML error page or cut-off body */ }

@@ -60,9 +60,9 @@ main:focus,h1:focus,h2:focus{outline:none}
 /* ---- panel and row ---- */
 .panel{background:var(--panel);border-radius:var(--r);border:1px solid var(--line);box-shadow:var(--lift)}
 /* the same card shadow as in the workspace; only a mouse has a hover, a phone keeps the resting one */
-.panel,.card{transition:box-shadow .3s,transform .3s}
-@media(hover:hover){:is(.panel,.card):hover{box-shadow:var(--lifton)}.card:hover{transform:scale(1.01)}}
-@media(prefers-reduced-motion:reduce){.panel,.card{transition:none}.card:hover{transform:none}}
+.panel,.card{transition:box-shadow .3s}
+@media(hover:hover){:is(.panel,.card):hover{box-shadow:var(--lifton)}.card:hover{}}
+@media(prefers-reduced-motion:reduce){.panel,.card{transition:none}}
 .phead{display:flex;align-items:center;gap:8px;min-height:52px;padding:4px 4px 4px var(--pad)}
 .phead h2{flex:1}
 .phead .fig:last-child{padding-right:12px}
@@ -88,7 +88,7 @@ main:focus,h1:focus,h2:focus{outline:none}
 
 /* ---- buttons ---- */
 .btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px 18px;border-radius:999px;border:1px solid transparent;background:var(--fill);font-weight:600;line-height:1.15;text-align:center;text-decoration:none;color:inherit;cursor:pointer}
-.btn:active{background:var(--press)}
+.btn,.tap,.txt,.ib{transition:background-color .12s,border-color .12s,color .12s}.btn:active{background:var(--press)}
 .btn.main{background:var(--green);border-color:var(--green);color:var(--on-green)}
 .btn.main:active{filter:brightness(.9)}
 .btn.red{color:var(--red);background:color-mix(in srgb,var(--red) 10%,var(--panel))}
@@ -419,3 +419,27 @@ body:has(.savebar):not(.sheeton) #toast{bottom:calc(var(--nav) + var(--sab) + 84
 .photo+.per,.photo+.pbody{padding-top:var(--pad)}
 .wholepic{display:block;max-width:100%;max-height:70vh;max-height:70dvh;margin:0 auto;border-radius:var(--rc)}
 @media(min-width:1000px){.photo{height:260px}}
+
+/* ---- inside Morrow (host.js): the sections are tabs on top, the logo and the way out belong to Morrow ---- */
+[data-theme] #page{max-width:none;padding:0 8px 24px}
+[data-theme] body{background:transparent}
+[data-theme] #nav{position:sticky;top:0;bottom:auto;height:auto;display:flex;flex-direction:row;gap:22px;padding:0;border:0;box-shadow:inset 0 -1px var(--line);background:var(--ground);overflow-x:auto;scrollbar-width:none}
+[data-theme] #nav{margin:0 8px}
+[data-theme] #nav::-webkit-scrollbar{display:none}
+[data-theme] #nav :is(a,a.wide,a.scan){flex:none;height:40px;min-height:0;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:7px;padding:0;border-radius:0;font-size:.9375rem;font-weight:500;color:var(--soft);background:none;box-shadow:inset 0 -3px transparent;transition:color .15s,box-shadow .15s}
+[data-theme] #nav a:hover{color:var(--ink)}
+[data-theme] #nav a[aria-current]{font-weight:500;color:var(--ink);box-shadow:inset 0 -3px var(--green)}
+[data-theme] #nav :is(a,a.scan) .ico,[data-theme] #nav a.scan[aria-current] .ico{width:18px;height:18px;padding:0;background:none;color:inherit;box-shadow:none}
+[data-theme] #shell{display:block;min-height:0}
+[data-theme] #head .gear{display:none}
+[data-theme] #toast{bottom:18px}
+[data-theme] .savebar{bottom:12px}[data-theme] .savebar::after{height:12px}
+[data-theme] body:has(.savebar):not(.sheeton) #toast{bottom:80px}
+.shots{display:flex;flex-wrap:wrap;gap:8px}
+.shots>span{position:relative;width:84px;height:112px}
+.shots img{display:block;width:100%;height:100%;object-fit:cover;border-radius:var(--rc);border:1px solid var(--line)}
+.shots .ib{position:absolute;right:2px;top:2px;width:44px;background:none;align-items:flex-start;justify-content:flex-end;min-height:44px;padding:4px}
+.shots .ib .ico{width:26px;height:26px;padding:4px;border-radius:50%;background:var(--panel);color:var(--ink)}
+/* the grounds of Morrow, so that the frame shows no edge */
+:root[data-theme]{--ground:#fff;--panel:#fff;--fill:#e6ebf0;--press:#d9e0e7;--ink:#172633;--soft:#4a5967;--line:#d3dae0;--edge:#b9c4cd;--r:12px;--rc:8px}
+:root[data-theme=dark]{--ground:#0f151b;--panel:#0f151b;--fill:#24313d;--press:#2e3d4b;--ink:#e9eff4;--soft:#afbbc6;--line:#34414d;--edge:#4e5d6b;--lift:2px 4px 12px rgb(0 0 0/.45);--lifton:2px 4px 16px rgb(0 0 0/.7)}

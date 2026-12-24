@@ -24,7 +24,7 @@ function groups(){
 const add=()=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantry'}));
 Views.pantry={
   render(arg){
-    if(arg==='dates'){filter='dates';history.replaceState(null,'','#pantry')}
+    if(arg==='dates'){filter='dates';App.swap('#pantry')}
     list=h('div');
     const depts=[...new Set(KN.stock(P.st(),App.today()).filter(s=>s.lot.kind!=='batch').map(s=>P.deptOf(s.lot)||'Other'))].sort(Depts.order);if(!depts.includes(dept))dept='';
     const cats=depts.length>1&&h('div',{class:'cats',role:'group','aria-label':'Departments'},depts.map(d=>{const b=h('button',{type:'button',class:'cat','aria-pressed':String(dept===d),key:'d-'+d,onclick:()=>{

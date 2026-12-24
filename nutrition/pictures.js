@@ -5,11 +5,20 @@ const NAME='kogsnutrition-pictures',TABLE='p',SIDE=720,LIMIT=90000; // character
 const OK=/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 const listeners=new Set();
 let all={},db=null; // all: every record, in memory. db stays null when the browser gives no storage
-const tell=typeof BroadcastChannel==='function'?new BroadcastChannel(NAME):null;
+const tell=!window.HOST&&typeof BroadcastChannel==='function'?new BroadcastChannel(NAME):null;
 const fail=code=>Object.assign(new Error(code),{code});
 
-const open=()=>new Promise((yes,no)=>{const r=indexedDB.open(NAME,1);r.onupgradeneeded=()=>r.result.createObjectStore(TABLE,{keyPath:'id'});r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(fail('blocked'))});
-const work=(mode,f)=>new Promise((yes,no)=>{const t=db.transaction(TABLE,mode),r=f(t.objectStore(TABLE));t.oncomplete=()=>yes(r?.result);t.onerror=t.onabort=()=>no(fail(t.error?.name==='QuotaExceededError'?'full':'blocked'))});
+// inside Morrow the pictures lie in Morrow's storage: reading, saving and deleting all of them are requests to it
+const ask=window.HOST?.ask;
+const hosted=ask&&{getAll:()=>ask('pictures'),put:list=>ask('keep',list),clear:()=>ask('forget')};
+const open=()=>hosted?Promise.resolve(hosted):new Promise((yes,no)=>{const r=indexedDB.open(NAME,1);r.onupgradeneeded=()=>r.result.createObjectStore(TABLE,{keyPath:'id'});r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error);r.onblocked=()=>no(fail('blocked'))});
+const work=(mode,f)=>{
+  if(!hosted)return local(mode,f);
+  const list=[];let job=null;
+  f({getAll(){job=hosted.getAll()},put(r){list.push(r)},clear(){job=hosted.clear()}});
+  return(list.length?hosted.put(list):job||Promise.resolve()).catch(e=>{throw fail(e.code)});
+};
+const local=(mode,f)=>new Promise((yes,no)=>{const t=db.transaction(TABLE,mode),r=f(t.objectStore(TABLE));t.oncomplete=()=>yes(r?.result);t.onerror=t.onabort=()=>no(fail(t.error?.name==='QuotaExceededError'?'full':'blocked'))});
 const emit=remote=>{for(const f of listeners)f(remote)};
 async function read(){const out={};for(const r of await work('readonly',s=>s.getAll()))if(valid(r.id,r))out[r.id]=r;all=out}
 

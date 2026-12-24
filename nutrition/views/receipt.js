@@ -16,8 +16,8 @@ let queue=[],total=0,done=0,busy=false,said=[],cur=null,typed='',turn=0;
 // cur: {p (as parsed), rid, rows, store, d, lines (unreadable), again}
 const MAX=20*1024*1024;
 let lib=null;
-const pdfjs=()=>lib||=import(new URL('../pdfjs/pdf.min.mjs',document.baseURI).href).then(m=>{
-  m.GlobalWorkerOptions.workerSrc=new URL('../pdfjs/pdf.worker.min.mjs',document.baseURI).href;return m}).catch(e=>{lib=null;e.load=true;throw e});
+const pdfjs=()=>lib||=(window.HOST?HOST.load('pdf',true).then(()=>globalThis.pdfjsLib):import(new URL('../pdfjs/pdf.min.mjs',document.baseURI).href).then(m=>{
+  m.GlobalWorkerOptions.workerSrc=new URL('../pdfjs/pdf.worker.min.mjs',document.baseURI).href;return m})).catch(e=>{lib=null;e.load=true;throw e});
 const bad=text=>Object.assign(new Error(text),{say:text});
 
 async function pdfText(file){
@@ -54,13 +54,15 @@ async function next(){
     catch(e){if(me!==turn)return;if(!e.say)console.error(e);said.push((x.file&&total>1?x.file.name+': ':'')+(e.say||'This could not be read.'))}
   }
   busy=false;if(!cur)total=done=0;
-  if(location.hash.startsWith('#receipt')){show();scrollTo(0,0)}
+  if(App.loc.hash.startsWith('#receipt')){show();scrollTo(0,0)}
 }
-const show=()=>{if(location.hash.startsWith('#receipt')){App.redraw();document.querySelector(cur?'.review':'.ways')?.focus?.({preventScroll:true})}};
+const show=()=>{if(App.loc.hash.startsWith('#receipt')){App.redraw();document.querySelector(cur?'.review':'.ways')?.focus?.({preventScroll:true})}};
 function read(list){if(busy||!list.length)return;said=[];queue=list;total=list.length;done=0;next()}
 const files=l=>{
   l=[...l];const pdf=l.filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name));
-  if(!pdf.length){said=[l.some(f=>f.type.startsWith('image/'))?'This is a picture. Use the photo reader for it.':'Only PDF files can be read here.'];return show()}
+  const img=l.filter(f=>f.type.startsWith('image/'));
+  if(!pdf.length&&img.length&&window.HOST?.photos)return addShots(img);
+  if(!pdf.length){said=[img.length?'This is a picture. Use the photo reader for it.':'Only PDF files can be read here.'];return show()}
   read(pdf.map(file=>({file})));
 };
 
@@ -74,16 +76,49 @@ function ways(){
     if(t.trim())text(t);else{area.focus();toast('Hold the field and choose Paste')}
   },'main',{disabled:busy});
   const use=btn('Read this text',()=>text(area.value),'',{disabled:busy||!typed.trim()});
-  const link=readerLink();
+  const link=window.HOST?null:readerLink();
   return h('div',{class:'stack ways',tabindex:'-1'},said.map(t=>warn(t)),
     h('div',{class:'cols c2'},
       h('div',{class:'stack'},
         panel({title:'Receipt as a PDF'},h('div',{class:'pbody stack'},h('p',null,'From the app or your account at the shop. The file stays on this device.'),
           h('div',{class:'btns'},h('label',{class:'btn main'+(busy?' off':'')},busy?(total>1?`Reading ${done} of ${total}…`:'Reading…'):'Choose PDF files',file)),h('p',{class:'note onlywide'},'You can also drop files anywhere on this page.'))),
-        panel(null,row({title:'Take a photo of a receipt or groceries',lead:icon('camera'),key:'reader',
+        window.HOST?photoPanel():panel(null,row({title:'Take a photo of a receipt or groceries',lead:icon('camera'),key:'reader',
           sub:link?'Opens your receipt reader in Claude. The list then comes here for you to check.':'Needs the link to your receipt reader in Claude. Tap to enter it.',
           ...(link?{href:link}:{href:'#more/reader'})}))),
-      panel({title:'Receipt as text'},h('div',{class:'pbody stack'},h('p',null,'From the photo reader, an e-mail, or the text your iPhone finds in a photo.'),area,h('div',{class:'btns'},use,paste)))));
+      panel({title:'Receipt as text'},h('div',{class:'pbody stack'},h('p',null,window.HOST?'From an e-mail, or the text your iPhone finds in a photo.':'From the photo reader, an e-mail, or the text your iPhone finds in a photo.'),area,h('div',{class:'btns'},use,paste)))));
+}
+
+// inside Morrow the photos are read right here: Morrow asks Claude and hands back the same list as the reader page
+let shots=[],asking=false;
+const SHOTS=4,SIDE=2000;
+async function smaller(file){ // smaller, upright, and without the camera's hidden data
+  const url=URL.createObjectURL(file);
+  try{const img=new Image();img.src=url;await img.decode();
+    const k=Math.min(1,SIDE/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas'),x=c.getContext('2d');
+    c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));if(!blob)throw 0;return{blob,url:c.toDataURL('image/jpeg',.6)};
+  }finally{URL.revokeObjectURL(url)}
+}
+async function addShots(list){
+  said=[];
+  for(const f of list){if(shots.length>=SHOTS){said=[`At most ${SHOTS} photos can be read at once.`];break}
+    try{shots.push(await smaller(f))}catch{said=['One file could not be opened as a photo.']}}
+  show();
+}
+async function readShots(){
+  if(asking||busy)return;asking=true;said=[];show();
+  let text='';
+  try{text=await HOST.ask('photos',shots.map(s=>s.blob));shots=[]}
+  catch(e){said=[e.message&&e.message!==e.code?e.message:'The photo could not be read. It stays here, so try again.']}
+  asking=false;if(text)read([{text}]);else show();
+}
+function photoPanel(){
+  const file=h('input',{type:'file',accept:'image/*',multiple:true,disabled:asking,'aria-label':'Choose photos',onchange:()=>{const l=[...file.files];file.value='';if(l.length)addShots(l)}}),n=shots.length;
+  return panel({title:'Photo of a receipt or groceries'},h('div',{class:'pbody stack'},
+    h('p',null,HOST.photos?'Claude reads the photos and the list comes here for you to check. A long receipt can be several photos.':'Claude cannot read photos in this view. Open Morrow in the Claude app.'),
+    n>0&&h('div',{class:'shots'},shots.map((s,i)=>h('span',null,h('img',{src:s.url,alt:'Photo '+(i+1)}),h('button',{type:'button',class:'ib','aria-label':'Remove photo '+(i+1),disabled:asking,onclick:()=>{shots.splice(i,1);show()}},icon('close'))))),
+    HOST.photos&&h('div',{class:'btns'},n>0&&btn(asking?'Reading…':n>1?`Read these ${n} photos`:'Read this photo',readShots,'main',{disabled:asking}),
+      h('label',{class:'btn'+(n?'':' main')+(asking?' off':'')},n?'Add another photo':'Choose photos',file))));
 }
 
 // ---- the list to check ----
@@ -125,7 +160,7 @@ function review(){
           h('button',{type:'button',class:'txt',key:'ln-'+i,'aria-label':'Add as an item: '+lineText(l),onclick:()=>byHand(l)},'Add as an item')))),
         buy&&h('p',{class:'note inset'},'Ticked items go into the pantry. Every item counts in what you spent, ticked or not.')),
       h('div',{class:'stack'},h('div',{class:cards.length>1?'cols c2 stack2':'stack'},cards),h('div',{class:'btns'},btn('Add a missing item',()=>byHand(null))),
-        buy&&h('p',{class:'note inset'},`Also saves ${P.eur(Math.abs(sumOf()))} as spent${cur.store?' at '+cur.store:''}.`),!Syncing.on()&&h('p',{class:'note inset'},'Saved in this copy of the app only. Your other devices see it once Sync is on here (More, Sync).'),h('div',{class:'savebar'},main))));
+        buy&&h('p',{class:'note inset'},`Also saves ${P.eur(Math.abs(sumOf()))} as spent${cur.store?' at '+cur.store:''}.`),!Syncing.on()&&h('p',{class:'note inset'},window.HOST?'Saved in Morrow on this device only, because no Google Sheet is connected.':'Saved in this copy of the app only. Your other devices see it once Sync is on here (More, Sync).'),h('div',{class:'savebar'},main))));
 }
 const lineText=l=>l.replace(/^[^:]*:\s*/,''); // the part after “Line not read:”
 function headSheet(){
@@ -201,7 +236,7 @@ Views.receipt={
   enter(handed){
     // the photo reader can hand its list over in the address; it is taken out of there at once, and nothing is saved before the check
     if(handed?.startsWith('KN1 ')){
-      history.replaceState(null,'','#receipt');
+      App.swap('#receipt');
       if(cur||busy)toast('Finish this receipt first, then read the photo list again');else read([{text:handed}]);
     }
     document.addEventListener('dragover',over);document.addEventListener('drop',drop);

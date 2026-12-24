@@ -16,6 +16,8 @@ const PAGES={
   about:['Sources and storage',()=>'Where data comes from and where it stays',about],
   delete:['Delete all data',()=>'On this device',wipe],
 };
+// inside Morrow: the reader is built in, and everything is deleted on the device where it was started
+if(window.HOST){delete PAGES.reader;delete PAGES.delete}
 Views.more={
   render(page){
     const menu=on=>panel(null,
@@ -73,7 +75,7 @@ function recipes(){
       s.body(h('div',{class:'rows'},list.map(r=>row({title:r.name,sub:r.id&&have[r.id]?'Replaces the one here':'New'}))));
       s.foot(h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn(`Add ${count(list.length,'recipe')}`,()=>{if(run(list.map(recipe=>({t:'recipe.save',recipe})),{say:`${count(list.length,'recipe')} added`,sheet:s})){s.close();go('#cook')}},'main')));
     },'main')))),
-    panel({title:'To Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields Morrow Plan uses. Morrow Plan does not open this file. With sync on, its Morrow Table page offers your recipes instead.`),h('div',{class:'btns'},btn('Save recipes as a file',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
+    panel({title:'To Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields Morrow Plan uses. Morrow Plan does not open this file. ${window.HOST?'The button “Recipes” above takes your recipes over instead.':'With sync on, its Morrow Table page offers your recipes instead.'}`),h('div',{class:'btns'},btn('Save recipes as a file',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
 function reader(){
   const now=ReceiptUI.readerLink(),err=h('p',{class:'bad',role:'alert'}),i=input({type:'url',inputmode:'url',value:now||'',placeholder:'https://claude.ai/…',autocapitalize:'off',spellcheck:'false'});
@@ -85,11 +87,11 @@ function reader(){
     h('p',null,'The receipt reader is your own private page in Claude. It reads a photo of a receipt or of your groceries and sends the list here for you to check.'),
     field('Link to your receipt reader',i),h('p',{class:'note'},'Open the receipt reader in Claude, copy its link and paste it here. It starts with https://claude.ai/.'),err,h('p',{class:'note'},'Kept on this device only. It is not part of the backup.'),h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Save link'))));
 }
-const storageNote=()=>panel({title:'Where your data is stored'},h('div',{class:'pbody prose'},
+const storageNote=()=>panel({title:'Where your data is stored'},h('div',{class:'pbody prose'},window.HOST?h('p',null,Syncing.on()?'In Morrow on this device, and a copy in your own private Google Sheet, which joins your devices.':'In Morrow on this device only.'):[
   h('p',null,Syncing.on()?'In this browser, and a copy in your own private Google Sheet.':'Only in this browser on this device. There is no account and no copy anywhere else.'),
   h('p',null,'Safari can clear the data of a website that was not opened for a week. If the app is on the Home Screen, that does not happen.'),
   h('p',null,'The Home Screen app starts with its own empty storage. So add it first, or save a backup here and restore it there.'),
-  h('p',null,'To add it on an iPhone: Share, then “Add to Home Screen”.')));
+  h('p',null,'To add it on an iPhone: Share, then “Add to Home Screen”.')]));
 function about(){
   const a=(t,u)=>h('a',{href:u,target:'_blank',rel:'noopener noreferrer'},t);
   return [panel({title:'Sources'},h('div',{class:'pbody prose'},
@@ -98,7 +100,7 @@ function about(){
       h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
       h('p',null,'Solid icons: Phosphor Icons, MIT License.'))),
     panel({title:'What is sent from this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent there.'),h('p',null,'If you switch on sync, all data also goes to your own Google Sheet, with the pictures of your recipes.'),h('p',null,'A picture of a recipe is made small on this device. The place and time a photo was taken are left out. Without sync it stays here.'),
-      h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
+      h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself'+(window.HOST?'.':' on your receipt reader page.')))),storageNote()];
 }
 function wipe(){
   const i=input({autocapitalize:'off',oninput:()=>b.disabled=i.value.trim().toLowerCase()!=='delete'}),z=size();

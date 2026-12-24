@@ -3,7 +3,11 @@
 const $=id=>document.getElementById(id);
 const SVG='http://www.w3.org/2000/svg';
 
+const HOST=window.HOST,loc=HOST?HOST.loc:location; // HOST: this app runs inside Morrow (host.js)
+
 function h(tag,props,...kids){
+  // inside Morrow nothing leads out of it: a link to another website is plain text there
+  if(HOST&&tag==='a'&&/^https?:/.test(props?.href||''))return h('span',null,...kids);
   const e=document.createElement(tag);
   for(const [k,v] of Object.entries(props||{})){
     if(v==null||v===false)continue;
@@ -109,13 +113,13 @@ const NAV=[['today','Today'],['pantry','Pantry'],['scan','Scan'],['cook','Cook']
 const Views={};
 let cur=null,curHash='',view=null;
 function parseHash(){
-  const [name,...args]=location.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch{return x}});
+  const [name,...args]=loc.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch{return x}});
   return Views[name]?[name,...args]:['today'];
 }
 function nav(){
   const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
-  $('nav').replaceChildren(h('span',{class:'brand'},h('img',{src:'logo.webp',class:'onlylight',alt:'Morrow Table',width:821,height:108}),h('img',{src:'logo-dark.webp',class:'onlydark',alt:'Morrow Table',width:821,height:108})),...items);
+  $('nav').replaceChildren(...HOST?[]:[h('span',{class:'brand'},h('img',{src:'logo.webp',class:'onlylight',alt:'Morrow Table',width:821,height:108}),h('img',{src:'logo-dark.webp',class:'onlydark',alt:'Morrow Table',width:821,height:108}))],...items);
 }
 function draw(keep){
   const [name,...args]=parseHash();
@@ -131,7 +135,9 @@ function route(){
   const [name]=parseHash();
   closeAll();
   if(view?.leave)view.leave(name);
-  cur=name;curHash=location.hash;view=Views[name];nav();draw(false);scrollTo(0,0);
+  cur=name;curHash=loc.hash;const other=!!view&&view!==Views[name];view=Views[name];nav();draw(false);scrollTo(0,0);
+  // another page comes in softly where it stands; nothing moves
+  if(other&&!matchMedia('(prefers-reduced-motion: reduce)').matches)$('main').animate?.([{opacity:.25},{opacity:1}],{duration:180,easing:'ease-out'});
   view.enter?.(...parseHash().slice(1));
   if(document.activeElement===document.body||!document.activeElement)$('main').focus({preventScroll:true});
 }
@@ -140,13 +146,15 @@ const typing=()=>{const a=document.activeElement;return a&&$('main').contains(a)
 const refresh=(_,remote)=>{notice();if(!view)return;
   if(remote===true&&typing()){late=true;return} // a change from elsewhere must not wipe what is being typed
   late=false;if(view.update)view.update();else draw(true)};
-const go=hash=>{if(location.hash===hash)route();else location.hash=hash};
+const go=hash=>{if(loc.hash===hash)route();else loc.hash=hash};
+const swap=hash=>HOST?loc.swap(hash):history.replaceState(null,'',hash); // changes the address only
 
 function notice(){
   const p=Store.problem,n=$('notice');
+  const first=HOST?.sync&&Syncing.waiting()?'Getting your data from your Google Sheet…':'';
   const text=p==='broken'?'The saved data could not be read. The damaged text was kept on this device and the app started empty. If you have a backup, import it under More.'
     :p==='brokenstuck'?'The saved data could not be read and was left untouched. Nothing you enter now will be kept. Import a backup under More after freeing space.'
-    :p==='blocked'?'This browser does not allow saving. What you enter is lost when the page closes. Private browsing may be the reason.':'';
+    :p==='blocked'?'This browser does not allow saving. What you enter is lost when the page closes. Private browsing may be the reason.':first;
   n.hidden=!text;if(n.textContent!==text)n.textContent=text;
 }
 
@@ -159,24 +167,28 @@ if(window.visualViewport){
 
 function start(){
   Store.init();
-  App.off=OFF.create({fetch:(...a)=>fetch(...a),now:()=>Date.now(),storage:safeStorage()});
+  App.off=OFF.create({fetch:HOST?lookFor:(...a)=>fetch(...a),now:()=>Date.now(),storage:safeStorage()});
   Store.on(refresh);
   addEventListener('hashchange',route);
   $('main').addEventListener('focusout',()=>setTimeout(()=>{if(late&&!typing())refresh()},300));
-  if(!location.hash&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)history.replaceState(null,'','#setup');
+  if(!loc.hash&&!HOST?.sync&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)swap('#setup');
   Pictures.on(remote=>{if(view===Views.cook)refresh(null,remote)});
   Pictures.start().then(()=>Pictures.tidy(Store.state)).then(Syncing.start);
   notice();route();
-  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(!HOST&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.().catch(()=>{})}catch{}
   // a new day while the page stays open
   let day=KN.ymd(new Date());
   document.addEventListener('visibilitychange',()=>{const d=KN.ymd(new Date());if(!document.hidden&&d!==day){day=d;App.date=null;if(!stack.length)refresh()}});
 }
+// inside Morrow a barcode or a search word goes to Open Food Facts through Morrow, which can do that only as an installed app
+async function lookFor(url){
+  const r=await HOST.ask('look',url);return{status:r.status,json:async()=>JSON.parse(r.text),headers:{get:()=>null}};
+}
 function safeStorage(){
   try{localStorage.getItem('x');return localStorage}
   catch{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}}
 }
-window.App={h,icon,uid,sheet,closeAll,toast,run,Views,start,go,refresh,redraw:()=>draw(true),off:null,date:null,scanFor:null,
+window.App={h,icon,uid,sheet,closeAll,toast,run,Views,start,go,swap,loc,notice,refresh,redraw:()=>draw(true),off:null,date:null,scanFor:null,
   today:()=>KN.ymd(new Date()),day:()=>App.date||App.today(),get sheets(){return stack.length},topSheet:()=>stack.at(-1)};
 })();

@@ -176,10 +176,12 @@ const foodSub=f=>[f.brand,f.pack&&qty(f.pack.q,f.pack.u)].filter(Boolean).join('
 const list=(arr)=>arr.length<2?arr.join(''):arr.slice(0,-1).join(', ')+' and '+arr.at(-1);
 
 async function shareText(title,text){
+  if(window.HOST){App.toast(await HOST.ask('copy',text).then(()=>'Copied',()=>'Copying is not possible in this view'));return}
   if(navigator.share){try{await navigator.share({title,text});return}catch(e){if(e.name==='AbortError')return}}
   try{await navigator.clipboard.writeText(text);App.toast('Copied')}catch{App.toast('Sharing is not possible in this browser')}
 }
 async function saveFile(name,text){ // share sheet on phones, download elsewhere; true when it was handed over
+  if(window.HOST)return HOST.ask('save',{name,text}).then(()=>true,e=>{if(e.code!=='declined')App.toast('Saving a file is not possible in this view');return false});
   const file=new File([text],name,{type:'application/json'});
   if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]})){
     try{await navigator.share({files:[file],title:name});return true}catch(e){if(e.name==='AbortError')return false}
