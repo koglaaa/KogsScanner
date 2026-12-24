@@ -1111,7 +1111,7 @@ const VALID = {
 };
 
 function checkFile(file) {
-  const bad = () => fail('bad_input', 'This is not a valid KogsNutrition backup.');
+  const bad = () => fail('bad_input', 'This is not a valid Morrow Table backup.');
   if (isStr(file)) { try { file = JSON.parse(file); } catch { bad(); } }
   if (!isObj(file) || file.app !== 'KogsNutrition' || file.v !== 1 || !isObj(file.state)) bad();
   // backups made before receipts existed have no marks

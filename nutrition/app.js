@@ -115,13 +115,13 @@ function parseHash(){
 function nav(){
   const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
-  $('nav').replaceChildren(h('span',{class:'brand'},'KogsNutrition'),...items);
+  $('nav').replaceChildren(h('span',{class:'brand'},h('small',null,'Morrow'),'Table'),...items);
 }
 function draw(keep){
   const [name,...args]=parseHash();
   const y=scrollY,k=keep&&document.activeElement?.closest('[data-k]')?.dataset.k,inMain=$('shell').contains(document.activeElement);
   const r=view.render(...args);
-  document.title=(r.title?r.title+' – ':'')+'KogsNutrition';
+  document.title=(r.title?r.title+' – ':'')+'Morrow Table';
   const gear=h('a',{class:'ib gear',href:'#more','aria-label':'More',key:'gear'},icon('more'));
   $('head').replaceChildren(...(r.head||[h('h1',null,r.title)]),...(r.actions||[]),...(name==='more'||r.plain?[]:[gear]));
   $('main').replaceChildren(...[r.body].flat());

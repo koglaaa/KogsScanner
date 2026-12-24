@@ -6,7 +6,7 @@ A barcode scanner for supermarket products that runs in the phone's browser. Ope
 - Live camera, with a photo as the fallback.
 - Scans are stored only in the browser of the device. Nothing is uploaded.
 
-## KogsNutrition
+## Morrow Table (until 2026: KogsNutrition)
 
 `nutrition/` is an app built around the scanner: scan a product, log it, put it in the pantry or on the shopping list, cook from recipes and keep track of the portions left.
 

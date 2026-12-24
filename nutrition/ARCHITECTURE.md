@@ -1,4 +1,4 @@
-# KogsNutrition: architecture and contract
+# Morrow Table (technical name KogsNutrition): architecture and contract
 
 Goal: scan a product, see what it is, then log it, put it in the pantry or on the shopping list; cook from recipes; always know what is left.
 Loop: scan → food → diary / pantry / shopping → recipe → cooked portions → diary.
@@ -107,7 +107,7 @@ Receipts fill the pantry; barcodes are mainly for cooking. An item bought in **2
 - `departments.js` (Depts): 13 departments in walking order; `of(aisle, ...names)` gives the chosen department, else a guess from the German or English name, else ''. Guessed when shown, never stored, so better rules reach old entries too. Old aisle names are translated. `place(d)` gives the storage place.
 - `samples.js` (Samples): `foods()` and `recipes()` with fixed ids (`off:…`, `sample:…`). Values come from the Open Food Facts export of 24.12.2026 and USDA SR28. They are added only on a tap, as one undoable step; adding them twice replaces the same records.
 - `receipt.add` rows may carry `printed`, the name on the receipt. If the name was corrected, a second mark with `as` = corrected name is kept, so the next receipt is recognised. `mark.link` also updates those marks.
-- Look: white ground, rounded cards, one green, Poppins. Pastel discs (`.disc .t-<key>`) mark only departments and meals; tokens stand at the top of `style.css`. Solid icons are Phosphor Icons (MIT) in the sprite of `index.html`.
+- Look: neutral ground, rounded cards, the Morrow Table green (#187647), Georgia for page titles and the system font for the rest. Pastel discs (`.disc .t-<key>`) mark only departments and meals; tokens stand at the top of `style.css`. Solid icons are Phosphor Icons (MIT) in the sprite of `index.html`.
 
 ## Sync (off until an address and a key are entered)
 - `sync.js` is a copy of the shared KRG Sync client; `views/syncing.js` holds settings, timing and the page More > Sync. Address and key live only in localStorage `kogsnutrition-sync`: never in the state, the backup file or this repository.

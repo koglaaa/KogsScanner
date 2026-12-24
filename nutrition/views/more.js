@@ -11,7 +11,7 @@ const PAGES={
   values:['Own daily values',()=>{const t=P.prof().targets||{};return Object.keys(t).length?Object.entries(t).map(([k,v])=>`${P.NUT[k][0]} ${P.nval(k,v)} ${P.NUT[k][1]}`).join(', '):'None'},values],
   sync:['Sync',()=>Syncing.line(),()=>Syncing.page()],
   backup:['Backup',last,backup],
-  recipes:['Recipes from and to KogsKalender',()=>count(size().recipes,'recipe'),recipes],
+  recipes:['Recipes from and to Morrow Plan',()=>count(size().recipes,'recipe'),recipes],
   reader:['Receipt reader link',()=>ReceiptUI.readerLink()?'Set on this device':'Not set',reader],
   about:['Sources and storage',()=>'Where data comes from and where it stays',about],
   delete:['Delete all data',()=>'On this device',wipe],
@@ -54,7 +54,7 @@ function backup(){
     storageNote()];
 }
 function preview(text){
-  let r;try{r=KN.mergeData(P.st(),text)}catch{toast('This is not a KogsNutrition backup, or it is damaged. Nothing was changed.',{ms:7000});return}
+  let r;try{r=KN.mergeData(P.st(),text)}catch{toast('This is not a Morrow Table backup, or it is damaged. Nothing was changed.',{ms:7000});return}
   const s=sheet({title:'Merge this backup?'}),none=!r.added&&!r.changed&&!r.removed;
   s.body(h('div',{class:'stack'},none?h('p',null,'Everything in this file is already here.'):h('div',{class:'rows'},row({title:'New',fig:P.fig(r.added)}),row({title:'Replaced by a newer version',fig:P.fig(r.changed)}),row({title:'Removed, because deleted elsewhere',fig:P.fig(r.removed)}))));
   s.foot(none?btn('Close',()=>s.close(),'main'):h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Merge',()=>{
@@ -64,14 +64,14 @@ function recipes(){
   const n=size().recipes;
   const lack=Samples.recipes().filter(r=>!P.st().recipes[r.id]).length;
   return [lack>0&&panel({title:'Sample recipes'},h('div',{class:'pbody stack'},h('p',null,'Ten high-protein recipes made with products from Hofer. Your own recipes stay as they are.'),h('div',{class:'btns'},btn('Add the ten recipes',()=>{Views.cook.samples();go('#cook')},'main')))),
-    panel({title:'From KogsKalender'},h('div',{class:'pbody stack'},h('p',null,'Choose a JSON file with recipes. A recipe that is already here is replaced by the one from the file.'),h('div',{class:'btns'},pickFile('Choose a recipe file',text=>{
+    panel({title:'From Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,'Choose a JSON file with recipes. A recipe that is already here is replaced by the one from the file.'),h('div',{class:'btns'},pickFile('Choose a recipe file',text=>{
       let list;try{list=KN.recipesFromKalender(text)}catch{list=[]}
       if(!list.length)return toast('No recipes found in this file. Nothing was changed.',{ms:6000});
       const s=sheet({title:`Add ${count(list.length,'recipe')}?`}),have=P.st().recipes;
       s.body(h('div',{class:'rows'},list.map(r=>row({title:r.name,sub:r.id&&have[r.id]?'Replaces the one here':'New'}))));
       s.foot(h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Add',()=>{if(run(list.map(recipe=>({t:'recipe.save',recipe})),{say:`${count(list.length,'recipe')} added`,sheet:s})){s.close();go('#cook')}},'main')));
     },'main')))),
-    panel({title:'To KogsKalender'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields KogsKalender uses. KogsKalender does not open this file. With sync on, its KogsNutrition page offers your recipes instead.`),h('div',{class:'btns'},btn('Save the recipes',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
+    panel({title:'To Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields Morrow Plan uses. Morrow Plan does not open this file. With sync on, its Morrow Table page offers your recipes instead.`),h('div',{class:'btns'},btn('Save the recipes',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
 function reader(){
   const now=ReceiptUI.readerLink(),err=h('p',{class:'bad',role:'alert'}),i=input({type:'url',inputmode:'url',value:now||'',placeholder:'https://claude.ai/…',autocapitalize:'off',spellcheck:'false'});
@@ -94,7 +94,7 @@ function about(){
       h('p',null,'Products: ',a('Open Food Facts','https://world.openfoodfacts.org'),', open database under the ',a('ODbL','https://opendatacommons.org/licenses/odbl/1-0/'),'. People enter these values by hand, so compare them with the pack.'),
       h('p',null,'Basic foods: ',a('USDA SR28','https://fdc.nal.usda.gov/'),', public domain. Average values for raw food.'),
       h('p',null,'PDF receipts are read with ',a('pdf.js','https://mozilla.github.io/pdf.js/'),' by Mozilla, ',a('Apache License 2.0','https://www.apache.org/licenses/LICENSE-2.0'),'.'),
-      h('p',null,'Typeface: Poppins, SIL Open Font License. Solid icons: Phosphor Icons, MIT License.'))),
+      h('p',null,'Solid icons: Phosphor Icons, MIT License.'))),
     panel({title:'What leaves this device'},h('div',{class:'pbody prose'},h('p',null,'Only a barcode or a search word goes to Open Food Facts. What you eat, buy or own is never sent there.'),h('p',null,'If you switch on sync, all data also goes to your own Google Sheet.'),
       h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself on your receipt reader page.'))),storageNote()];
 }

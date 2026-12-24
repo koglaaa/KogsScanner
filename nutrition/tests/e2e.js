@@ -316,7 +316,7 @@ const server=http.createServer((q,r)=>{
       await go('#more/backup');await page.locator('input[type=file]').setInputFiles(file);await page.getByText('Merge this backup?').waitFor();await shot('import');await b('Merge').click();await toast('Backup merged');
       const after=await state();for(const k of ['foods','diary','lots','moves','recipes','shop','buys','marks'])assert.deepEqual(after[k],before[k],k);
       await page.locator('input[type=file]').setInputFiles(file);await page.getByText('already here').waitFor();await b('Close').last().click();
-      await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a KogsNutrition backup');
+      await page.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"a":1}')});await toast('not a Morrow Table backup');
     });
     await step('reload keeps all; another tab refreshes',async()=>{
       const a=JSON.stringify(await state());await page.reload();assert.equal(JSON.stringify(await state()),a);
