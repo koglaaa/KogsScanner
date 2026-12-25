@@ -59,11 +59,13 @@ function logPlanned(x){
 const logBtn=x=>btn('Log as eaten',()=>logPlanned(x),'small',{key:'log-'+x.slot,'aria-label':'Log as eaten: '+x.name});
 const plannedRow=x=>h('div',{class:'row plan'},recipeHref(x)?h('a',{class:'tap',href:recipeHref(x),key:'p-'+x.slot},planText(x)):h('div',{class:'still'},planText(x)),x.d<=App.today()&&h('span',{class:'logb'},logBtn(x)));
 const planText=x=>h('span',{class:'rt'},h('b',null,x.name),h('small',null,x.ok?'Eaten, not logged':['Planned',how(x).toLowerCase()].filter(Boolean).join(', ')));
-// the first planned meal that is still to come: today by the time of the day, else tomorrow
+// the hour from which a meal is no longer the next one
+const OVER={breakfast:10.5,lunch:14.5,snack:17.5,dinner:22};
+// the first planned meal that is still to come, else the first of tomorrow
 function nextPanel(d){
   if(!window.HOST||d!==App.today())return null;
-  const from=KN.MEALS.indexOf(P.mealNow()),order=x=>KN.MEALS.indexOf(x.meal);
-  const x=planOf(d).filter(x=>!x.ok&&order(x)>=from).concat(planOf(KN.addDays(d,1)).filter(x=>!x.ok))[0];
+  const t=new Date().getHours()+new Date().getMinutes()/60,rest=l=>l.filter(x=>!x.ok&&OVER[x.meal]).sort((a,b)=>OVER[a.meal]-OVER[b.meal]);
+  const x=rest(planOf(d)).filter(x=>t<OVER[x.meal]).concat(rest(planOf(KN.addDays(d,1))))[0];
   const plan=(t,p)=>btn(t,()=>HOST.send({op:'open',arg:'meals'}),'main',p);
   if(!x)return panel(null,h('div',{class:'nextm'},h('div',null,h('small',null,'Next meal'),h('h2',null,'Nothing planned'),h('p',{class:'soft'},HOST.more.draft?`Your draft for ${HOST.more.draft.label} is not saved yet.`:'Plan your meals, and the next one stands here.')),plan(HOST.more.draft?'Open the draft':'Plan my meals',{key:'next-plan'})));
   const r=recipeOf(x),min=x.kind==='cook'&&!x.done&&r?.total?`${r.total} min`:null;

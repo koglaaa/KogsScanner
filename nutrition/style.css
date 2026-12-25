@@ -410,7 +410,7 @@ mark{background:none;color:inherit;font-weight:700}
 /* pictures of recipes: the same height with and without one, so adding a picture moves nothing */
 .card .disc.pic{padding:0;overflow:hidden}
 .disc.pic img,.photo img{display:block;width:100%;height:100%;object-fit:cover}
-.photo{position:relative;height:200px;border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;overflow:hidden}
+.photo{position:relative;height:160px;border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0;overflow:hidden}
 .phead+.photo{border-radius:0}
 .photo>.disc{width:100%;height:100%;border-radius:0;padding-bottom:44px}
 .photo>.disc>.ico{width:64px;height:64px}
@@ -421,7 +421,7 @@ mark{background:none;color:inherit;font-weight:700}
 .picbtns .btn .ico{width:20px;height:20px}
 .photo+.per,.photo+.pbody{padding-top:var(--pad)}
 .wholepic{display:block;max-width:100%;max-height:70vh;max-height:70dvh;margin:0 auto;border-radius:var(--rc)}
-@media(min-width:1000px){.photo{height:260px}}
+@media(min-width:1000px){.photo{height:180px}}
 
 /* ---- inside Morrow (host.js): the sections are tabs on top, the logo and the way out belong to Morrow ---- */
 [data-theme] #page{max-width:none;padding:0 8px 24px}
@@ -462,4 +462,3 @@ mark{background:none;color:inherit;font-weight:700}
 .draftrow .rt b{font-weight:500}
 .goodfor{padding:2px;flex-wrap:wrap;overflow:visible}
 .goodfor .chip{padding:6px 14px}
-.photo:has(>.disc){height:132px}

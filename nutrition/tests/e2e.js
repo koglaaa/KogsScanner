@@ -461,7 +461,7 @@ const server=http.createServer((q,r)=>{
       const c3=await browser.newContext({viewport:{width:1120,height:780},reducedMotion:'reduce',serviceWorkers:'block'}),p=await c3.newPage();
       await c3.route('**/nutrition/?hosted',async r=>{const x=await r.fetch();r.fulfill({response:x,body:(await x.text()).replace('<script src="','<script src="morrow-test.js"></script><script src="host.js"></script><script src="')})});
       await c3.route('**/morrow-test.js',r=>r.fulfill({contentType:'text/javascript',body:`window.MORROW={store:{},hash:'#today',tabs:true,plan:[{d:new Date().toLocaleDateString('sv'),meal:'dinner',name:'<b>Risotto</b>'},{d:'2020-01-01',meal:'lunch',name:'Old'},7]}`}));
-      await p.goto(URL0+'?hosted');await p.getByRole('heading',{name:'Planned for today'}).waitFor();await p.getByText('<b>Risotto</b>').waitFor();assert.equal(await p.getByText('Old',{exact:true}).count(),0);
+      await p.goto(URL0+'?hosted');await p.locator('.row.plan').getByText('<b>Risotto</b>').waitFor();await p.getByRole('button',{name:'Log as eaten: <b>Risotto</b>'}).waitFor();assert.equal(await p.getByText('Old',{exact:true}).count(),0);
       assert.ok(await p.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)<=24));
       await p.evaluate(()=>{App.run([{t:'food.save',food:{id:'a',name:'Milch',per:'g',n:{}}},{t:'food.save',food:{id:'b',name:'Brot',per:'g',n:{}}},{t:'lot.add',foodId:'a',q:1,u:'pack',loc:'fridge'},{t:'lot.add',foodId:'b',q:1,u:'pack',loc:'pantry'}])});
       for(const x of ['today','pantry','cook','shopping','week','more']){await p.evaluate(h=>App.go(h),'#'+x);const [a,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(a<=w,x+' '+a)}

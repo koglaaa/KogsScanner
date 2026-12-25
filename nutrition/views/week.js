@@ -3,6 +3,8 @@
 const {h,sheet,run,Views}=App;
 const {btn,ib,row,panel,label,field,input}=P;
 let mon=null;
+// nothing recorded is not the same as zero
+const NOREC=()=>h('span',{class:'fig soft'},'nothing recorded');
 Views.week={
   render(){
     const m=mon||KN.monday(App.today()),now=KN.monday(App.today()),end=KN.addDays(m,6),w=KN.week(P.st(),m),days=KN.days(P.st(),m,end),pr=P.prof();
@@ -25,10 +27,10 @@ Views.week={
         w.loggedDays&&show?panel({title:`Average of ${w.loggedDays} logged ${P.plural(w.loggedDays,'day')}`},h('div',{class:'pbody'},label([{sum:w.avg}],{keys,unknown:'–',targets:pr.targets}),h('p',{class:'note'},P.gaps(w.avg,'entry')))):panel({title:'Average'},h('div',{class:'pbody'},h('p',{class:'soft'},w.loggedDays?`${w.loggedDays} ${P.plural(w.loggedDays,'day')} logged`:'Nothing logged this week'))),
         h('div',{class:'stack'},
           panel({title:'Cooking and shopping'},
-            row({title:'Cooked',sub:goal?`Your own number is ${goal}`:null,fig:f(w.cooked,P.plural(w.cooked,'time'))}),
-            row({title:'Spent',sub:[budget&&`Your budget is ${P.eur(budget*100)}`,w.buysWithoutPrice&&`${w.buysWithoutPrice} ${P.plural(w.buysWithoutPrice,'purchase')} without a price`].filter(Boolean).join('. ')||null,fig:P.fig(P.eur(w.spentCents)),...(buys.length&&{onclick:()=>buysSheet(m,end),key:'spent'})}),
+            row({title:'Cooked',sub:goal?`Your own number is ${goal}`:null,fig:w.cooked?f(w.cooked,P.plural(w.cooked,'time')):NOREC()}),
+            row({title:'Spent',sub:[budget&&`Your budget is ${P.eur(budget*100)}`,w.buysWithoutPrice&&`${w.buysWithoutPrice} ${P.plural(w.buysWithoutPrice,'purchase')} without a price`].filter(Boolean).join('. ')||null,fig:buys.length?P.fig(P.eur(w.spentCents)):NOREC(),...(buys.length&&{onclick:()=>buysSheet(m,end),key:'spent'})}),
             byShop.size>1&&[...byShop].map(([k,c])=>row({title:k,fig:P.fig(P.eur(c)),onclick:()=>buysSheet(m,end,k),key:'shop-'+k})),
-            row({title:'Shopping trips',sub:plan?`Your own number is ${plan}`:null,fig:f(trips,P.plural(trips,'day'))})),
+            row({title:'Shopping trips',sub:plan?`Your own number is ${plan}`:null,fig:trips?f(trips,P.plural(trips,'day')):NOREC()})),
           panel({title:'Thrown away'},w.wasted.length?w.wasted.map(x=>row({title:x.name,sub:P.dweek(x.d),fig:P.qfig(x.q,x.u)})):h('div',{class:'pbody'},h('p',{class:'soft'},'Nothing recorded'))))) ]};
   },
   leave(){mon=null}

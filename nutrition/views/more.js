@@ -5,7 +5,7 @@ const {btn,txt,ib,row,panel,field,input}=P;
 let query=''; // of the saved foods
 const count=(n,one,many)=>`${n} ${P.plural(n,one,many)}`;
 const size=()=>{const s=P.st();return{foods:Object.keys(s.foods).length,entries:Object.keys(s.diary).length,lots:KN.stock(s,App.today()).length,recipes:Object.keys(s.recipes).length}};
-const last=()=>{const b=P.prof().backupAt;return b?`Last backup ${P.dnear(KN.ymd(b))}`:'No backup yet'};
+const last=()=>{const b=P.prof().backupAt;return b?`Last backup file ${P.dnear(KN.ymd(b))}`:'No backup file saved yet'};
 
 const PAGES={
   foods:['Saved foods',()=>count(size().foods,'food'),foods],
