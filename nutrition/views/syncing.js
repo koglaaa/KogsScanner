@@ -73,13 +73,13 @@ const late=()=>!!cfg&&status?.state==='error'&&!(Date.now()-cfg.at<864e5);
 const lateText=()=>cfg.at?'Not synced since '+P.dweek(KN.ymd(cfg.at)):'Sync has not worked yet';
 // Safari, the Home Screen icon and the browser inside another app each keep their own data.
 const alone=()=>!cfg&&['lots','diary','buys','shop'].some(t=>Object.keys(Store.state[t]).length);
-const ALONE='This copy of the app is not connected to your other devices';
-const ALONE_WHY='Safari, the Home Screen icon and the browser inside the Claude app each keep their own data. Turn on Sync here to join them.';
+const ALONE=HOST?'Kept in Morrow on this device only':'This copy of the app is not connected to your other devices';
+const ALONE_WHY=HOST?'To have it on your iPhone too, open “More” at the top of this page and choose “Connect a Google Sheet”.':'Safari, the Home Screen icon and the browser inside the Claude app each keep their own data. Turn on Sync here to join them.';
 
 // nothing here yet and the first round is still running
 const waiting=()=>!!cfg&&!cfg.at&&(!status||status.state==='busy')&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.foods).length;
 function inside(){
-  if(!cfg)return panel({title:'No Google Sheet connected'},h('div',{class:'pbody stack'},h('p',null,'What you enter is kept in Morrow on this device only. Choose “Connect a Google Sheet” at the top of this page, and it is the same on your iPhone.'),h('p',{class:'holds'},holds())));
+  if(!cfg)return panel({title:'No Google Sheet connected'},h('div',{class:'pbody stack'},h('p',null,'What you enter is kept in Morrow on this device only. Open “More” at the top of this page and choose “Connect a Google Sheet”, and it is the same on your iPhone.'),h('p',{class:'holds'},holds())));
   return [panel({title:'Google Sheet'},h('div',{class:'pbody stack'},h('p',{class:'syncline',role:'status'},line()),h('p',{class:'picline',role:'status'},picLine()),h('p',{class:'holds'},holds()),
       h('p',null,'Changes go to your sheet after a moment, and changes from your iPhone arrive here within a minute.'),h('div',{class:'btns'},btn('Sync now',()=>run(true),'main')))),
     panel(null,h('div',{class:'pbody prose'},h('p',null,'If the same entry is changed on two devices, the later change counts.')))];
