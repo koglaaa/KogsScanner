@@ -537,3 +537,32 @@ body.stands .shopw>.often{flex:none}
   [data-theme] :is(.sheet){border-radius:14px}
   [data-theme] .shopbar .btn.main[aria-label=Add]{width:44px;padding:0}
 }
+/* ---- Overview in a wide window: the meals as one compact list, the rest beside it ---- */
+@media(min-width:1000px){
+  .overview .stack{gap:12px}
+  .mblock{display:flex;align-items:flex-start;gap:10px;padding:6px 8px 4px var(--pad);border-top:1px solid var(--line)}
+  .mblock:first-child{border-top:0}
+  .mblock>.disc{width:30px;height:30px;margin-top:4px}
+  .mblock>.disc .ico{width:16px;height:16px}
+  .mblock>.ib{margin-top:1px}
+  .mbody{flex:1}
+  .mhead{display:flex;align-items:baseline;gap:10px;min-height:22px;padding-top:2px}
+  .mhead h2{font-size:.8125rem;font-weight:500;color:var(--soft);flex:1}
+  .mblock.empty .mhead h2{flex:none}
+  .mhead>.soft{font-size:.8125rem}
+  .mblock .row{margin:0;min-height:40px;border-top:0;align-items:center}
+  .mblock .row+.row{border-top:1px solid var(--line)}
+  .mblock .row>:is(.tap,.still){margin:0 0 0 -8px;padding:2px 8px}
+  .mblock .row .logb{padding:0}
+  .mblock .row.next .rt small{color:var(--green-ink);font-weight:500}
+  .mfoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px var(--pad);border-top:1px solid var(--line)}
+  .mfoot small{display:block;color:var(--soft);font-size:.8125rem}
+  .mfoot b{font-weight:500}
+  .overview .row{min-height:44px}
+  .overview :is(.tap,.still){padding-block:5px}
+  .overview .phead{min-height:40px;padding-top:2px}
+  .overview .disc{width:32px;height:32px}
+  .overview .water{padding-bottom:10px;gap:8px}
+  .nonut{display:flex;justify-content:space-between;gap:12px;padding:10px var(--pad)}
+  [data-theme] #head{min-height:44px;padding-block:2px}
+}
