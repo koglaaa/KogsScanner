@@ -179,6 +179,15 @@ function start(){
   notice();route();
   // what is missing for the meals of the week, sent from Meal planning
   HOST?.on('add',m=>{const r=run({t:'shop.add',items:m.items},{});if(r?.ids)HOST.send({op:'added',arg:r.ids.length})});
+  // Morrow asks and waits for the answer: what is stored now, and the needs of a meal plan. `dry` only says what would change
+  const ASKS={state:()=>JSON.stringify(KN.exportData(Store.fresh(),Date.now())),
+    shop:({plan,items,dry})=>{const op={id:uid(),t:'shop.plan',plan,items},{result}=KN.apply(Store.fresh(),op,Date.now());
+      if(!dry&&result.added+result.changed+result.removed)Store.commit([op]);return result}};
+  HOST?.on('ask',async m=>{
+    // the first data may still be on the way from the sheet; an answer before that would be about an empty app
+    for(let i=0;i<40&&Syncing.waiting();i++)await new Promise(r=>setTimeout(r,250));
+    let r;try{r=Syncing.waiting()?{ok:false,code:'waiting'}:{ok:true,value:ASKS[m.ask](m.arg||{})}}catch(e){console.error(e);r={ok:false,code:e.code||'error'}}
+    HOST.send({op:'answer',arg:{n:m.n,...r}})});
   // a recipe that was made in Meal planning; the same id again changes it instead of adding a second one
   HOST?.on('recipe',m=>{if(m.recipe?.id)run({t:'recipe.save',recipe:m.recipe},{})});
   if(!HOST&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});

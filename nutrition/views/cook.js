@@ -92,8 +92,8 @@ Views.cook={
     const all=P.st().recipes,r=id?all[id]:null;
     const plus=h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'));
     if(!r){
-      const first=KN.suggest(P.st(),App.today(),{maxMin:maxMin||undefined})[0]?.recipe;
-      return{title:'Cook',actions:[plus],body:h('div',{class:'cols c12'},h('div',{class:'stack'},id?h('p',{class:'soft'},'This recipe no longer exists.'):null,listPanels()),first&&h('div',{class:'stack onlywide'},detail(first,first.name)))};
+      const first=id?null:KN.suggest(P.st(),App.today(),{maxMin:maxMin||undefined})[0]?.recipe;
+      return{title:'Cook',actions:[plus],body:h('div',{class:'cols c12'},h('div',{class:'stack'},id?P.warn('This recipe is not in Morrow Table. It may have been deleted. Your other recipes are below.'):null,listPanels()),first&&h('div',{class:'stack onlywide'},detail(first,first.name)))};
     }
     return{title:r.name,plain:true,head:[h('a',{class:'ib',href:'#cook','aria-label':'Back to the recipes'},icon('left')),h('h1',null,r.name)],
       actions:[ib('star',r.fav?'Remove from favourites':'Add to favourites',()=>run({t:'recipe.save',recipe:{...r,fav:!r.fav}}),{key:'fav','aria-pressed':String(r.fav)}),h('a',{class:'txt',href:`#cook/${enc(r.id)}/edit`},'Edit')],

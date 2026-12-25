@@ -574,3 +574,56 @@ test('suggestions read the stock once, not once per ingredient', () => {
   assert.deepEqual(out[0].missing.map(m => m.status), ['have', 'none']);
   assert.equal(reads, 1);
 });
+
+/* ---------- what a meal plan needs ---------- */
+const open1 = (b, name) => Object.values(b.s.shop).filter(i => !i.bought && (!name || i.name === name));
+const needs = (b, items, plan = 'w1') => step(b, 'shop.plan', { plan, items: items.map(([name, q, u, more]) => ({ name, key: name.toLowerCase() + '|' + (u || ''), q, u, need: ['Omelette'], ...more })) });
+
+test('a meal plan: the same needs twice change nothing, a new amount replaces the old one', () => {
+  const b = box();
+  assert.deepEqual(needs(b, [['Eggs', 10, 'pc'], ['Salt', null, null]]), { added: 2, changed: 0, removed: 0 });
+  assert.deepEqual(needs(b, [['Eggs', 10, 'pc'], ['Salt', null, null]]), { added: 0, changed: 0, removed: 0 });
+  assert.equal(open1(b, 'Eggs')[0].q, 10);
+  assert.deepEqual(needs(b, [['Eggs', 14, 'pc']]), { added: 0, changed: 1, removed: 1 });
+  assert.deepEqual(open1(b).map(i => [i.name, i.q]), [['Eggs', 14]]);
+  assert.deepEqual(needs(b, []), { added: 0, changed: 0, removed: 1 });
+});
+test('a meal plan leaves the own lines alone, and an own change of its amount stays', () => {
+  const b = box();
+  step(b, 'shop.add', { items: [{ name: 'Eggs', q: 2, u: 'pc', need: [], src: 'me' }] });
+  needs(b, [['Eggs', 10, 'pc']]);
+  assert.deepEqual(open1(b).map(i => i.q).sort((x, y) => x - y), [2, 10]);
+  const line = open1(b).find(i => i.plan);
+  step(b, 'shop.edit', { itemId: line.id, q: 12, u: 'pc' });
+  needs(b, [['Eggs', 6, 'pc']]);
+  assert.equal(b.s.shop[line.id].q, 8, 'two more than the plan asks for');
+  needs(b, []);
+  assert.deepEqual(open1(b).map(i => [i.q, !!i.plan]).sort(), [[2, false], [2, false]], 'the two extra ones are the person\'s own');
+});
+test('a meal plan and purchases: part of it, without the pantry, and what is in the cart', () => {
+  const b = box();
+  needs(b, [['Rice', 500, 'g']]);
+  const id = open1(b)[0].id;
+  // 200 g into the pantry: the need gets smaller by itself, from 500 to 300
+  step(b, 'shop.buy', { itemId: id, q: 200, u: 'g', d: TODAY, stock: { loc: 'pantry' } });
+  assert.deepEqual(needs(b, [['Rice', 300, 'g']]), { added: 0, changed: 0, removed: 0 });
+  assert.equal(b.s.shop[id].q, 300);
+  // 100 g eaten on the way home: the need stays 300, but 100 are bought
+  step(b, 'shop.buy', { itemId: id, q: 100, u: 'g', d: TODAY });
+  assert.deepEqual(needs(b, [['Rice', 300, 'g']]), { added: 0, changed: 0, removed: 0 });
+  assert.equal(b.s.shop[id].q, 200);
+  step(b, 'shop.check', { itemId: id, checked: true });
+  assert.deepEqual(needs(b, [['Rice', 350, 'g']]), { added: 1, changed: 0, removed: 0 }, 'only the difference is new');
+  assert.deepEqual(open1(b).map(i => [i.q, i.checked]), [[200, true], [50, false]]);
+  // a pack of unknown weight settles the line and is not asked for again
+  const c = box();
+  needs(c, [['Spinach', 200, 'g']]);
+  step(c, 'shop.buy', { itemId: open1(c)[0].id, q: 1, u: 'pack', d: TODAY, stock: { loc: 'fridge' } });
+  assert.deepEqual(needs(c, [['Spinach', 200, 'g']]), { added: 0, changed: 0, removed: 0 });
+});
+test('two devices that send the same plan have one line after a merge', () => {
+  const a = box(), b = box();
+  needs(a, [['Eggs', 10, 'pc']]); needs(b, [['Eggs', 10, 'pc']]);
+  const m = KN.mergeData(a.s, KN.exportData(b.s, NOW)).state;
+  assert.deepEqual(Object.values(m.shop).map(i => i.q), [10]);
+});

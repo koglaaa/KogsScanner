@@ -555,7 +555,58 @@ function addItem(tx, raw) {
 function settleItem(tx, item, food, q, u) {
   const got = item.q === null ? null : convert(food, q, u, item.u);
   const rest = got === null ? 0 : r3(item.q - got);
-  tx.update('shop', item, rest > 0 ? { q: rest, checked: false } : { checked: true, bought: true });
+  tx.update('shop', item, rest > 0 ? { q: rest, checked: false, ...lessPlanned(item, got) } : { checked: true, bought: true });
+}
+
+/* ---------- what a meal plan needs ----------
+   A line with `plan` belongs to the meal plan of a week: {k: week, key: what it is there, q, u: what the plan asked for}.
+   The person may change its amount; the difference to plan.q is theirs and stays when the plan changes. Lines without
+   `plan` are the person's own and are never touched. */
+function lessPlanned(item, got) {
+  if (!item.plan || item.plan.q === null) return {};
+  const less = convert(null, got, item.u, item.plan.u);
+  return less === null ? {} : { plan: { ...item.plan, q: r3(Math.max(0, item.plan.q - less)) } };
+}
+// How much of its plan a purchase covers. `kept`: it is in the pantry in a unit the plan can count, so the need gets smaller by itself.
+function planPart(item, food, q, u, lot) {
+  if (!item?.plan) return null;
+  const { k, key } = item.plan;
+  const got = item.q === null ? null : convert(food, q, u, item.u) ?? item.q;
+  return { k, key, q: got, u: item.u, kept: !!lot && item.q !== null && convert(null, 1, lot.unit, item.u) !== null };
+}
+const extraOf = i => (i.q === null || !i.plan || i.plan.q === null ? null : (x => (x === null ? null : r3(x - i.plan.q)))(convert(null, i.q, i.u, i.plan.u)));
+
+function planLine(tx, k, raw, count) {
+  const name = text(raw.name) || fail('bad_input', 'A name is needed.');
+  const key = text(raw.key) || norm(name), q = shopQty(raw.q), u = itemUnit(q, raw.u), need = (raw.need || []).map(String);
+  const own = Object.values(tx.state.shop).filter(i => i.plan?.k === k && i.plan.key === key && !i.bought);
+  const line = own.find(i => !i.checked), bought = Object.values(tx.state.buys).filter(b => b.plan?.k === k && b.plan.key === key && !b.plan.kept);
+  const add = list => list.reduce((s, x) => s + (convert(null, x.q ?? 0, x.u, u) ?? 0), 0);
+  let want = null;
+  if (q !== null) {
+    // bought without going into the pantry, less what cooked meals have used since
+    const got = Math.max(0, add(bought.map(b => b.plan)) - (isNum(raw.used) ? raw.used : 0));
+    want = r3(Math.max(0, q - got - add(own.filter(i => i.checked))));
+  } else if (!line && (own.length || bought.length)) return key;
+  if (!line) {
+    if (want === 0) return key;
+    let n = 0;
+    while (has(tx.state.shop, `plan:${k}:${key}:${n}`)) n++;
+    // the same id on every device: a merge joins the two instead of listing it twice
+    tx.put('shop', { id: `plan:${k}:${key}:${n}`, name, foodId: null, q: want, u, aisle: text(raw.aisle), need, src: 'recipe', checked: false, bought: false, plan: { k, key, q: want, u }, at: tx.now, up: tx.now });
+    count.added++;
+    return key;
+  }
+  const extra = q === null ? null : extraOf(line);
+  const next = extra === null || convert(null, 1, u, line.u) === null ? line.q : r3(convert(null, Math.max(0, want + extra), u, line.u));
+  if (next === 0) {
+    tx.remove('shop', line.id);
+    count.removed++;
+    return key;
+  }
+  if (next !== line.q) count.changed++;
+  if (next !== line.q || line.plan.q !== want || JSON.stringify(line.need) !== JSON.stringify(need)) tx.update('shop', line, { q: next, need, plan: { k, key, q: want, u } });
+  return key;
 }
 
 function recipeRecord(r) {
@@ -892,6 +943,25 @@ const OPS = {
   'shop.add'(tx, { items }) {
     return { ids: (items || []).map(item => addItem(tx, item)) };
   },
+  // Everything a week still needs, not only what is new: sending the same again changes nothing.
+  'shop.plan'(tx, { plan, items }) {
+    const k = text(plan) || fail('bad_input', 'The week is needed.');
+    const count = { added: 0, changed: 0, removed: 0 };
+    const now = new Set((items || []).map(raw => planLine(tx, k, raw, count)));
+    for (const i of Object.values(tx.state.shop)) {
+      if (i.plan?.k !== k || i.bought || i.checked || now.has(i.plan.key)) continue;
+      const extra = extraOf(i);
+      if (extra > 0) {
+        const { plan: gone, ...mine } = i;
+        tx.put('shop', { ...mine, q: r3(convert(null, extra, gone.u, i.u)), need: [], src: 'me', up: tx.now });
+        count.changed++;
+      } else {
+        tx.remove('shop', i.id);
+        count.removed++;
+      }
+    }
+    return count;
+  },
   'shop.edit'(tx, op) {
     const item = need(tx, 'shop', op.itemId);
     const patch = {};
@@ -918,9 +988,11 @@ const OPS = {
     const cents = op.cents ?? null;
     if (cents !== null && !(Number.isInteger(cents) && cents >= 0)) fail('bad_input', 'A price is a whole number of cents.');
     const d = needDate(op.d);
-    const buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
+    let buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
     if (item) settleItem(tx, item, food, q, u);
     const lot = op.stock ? addStock(tx, food, name, op, { ...op.stock, bought: d }) : null;
+    const plan = planPart(item, food, q, u, lot);
+    if (plan) buy = tx.update('buys', buy, { plan });
     return { id: buy.id, lotId: lot ? lot.id : null };
   },
   'shop.del'(tx, { itemId }) {

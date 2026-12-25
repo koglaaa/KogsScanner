@@ -30,8 +30,8 @@ const run=async all=>{if(!client)return;const p=pics;await client.sync();
   if(p&&p===pics&&(all===true||Date.now()-picAsked>300000)){picAsked=Date.now();await p.sync()}};
 function start(){
   connect();run();
-  // without a sheet Morrow still wants to know what is new, for its Today page
-  if(HOST&&!HOST.sync){let t=0;const tell=first=>HOST.send({op:'summary',arg:{first:first===true,text:JSON.stringify(KN.exportData(Store.state,Date.now()))}});tell(true);Store.on(()=>{clearTimeout(t);t=setTimeout(tell,1500)})}
+  // Morrow wants to know at once what is new: with a sheet it would hear of it only after the next round
+  if(HOST){let t=0;const tell=first=>HOST.send({op:'summary',arg:{first:first===true,text:JSON.stringify(KN.exportData(Store.state,Date.now()))}});tell(true);Store.on(()=>{clearTimeout(t);t=setTimeout(tell,1500)})}
   if(wired)return;wired=true;
   Store.on((s,remote)=>{if(!client||remote===true)return;clearTimeout(timer);timer=setTimeout(run,1500)});
   Pictures.on(remote=>{if(client&&remote!==true){clearTimeout(picTimer);picTimer=setTimeout(run,1500,true)}});

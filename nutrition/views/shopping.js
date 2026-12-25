@@ -1,5 +1,6 @@
 // Shopping: one list by department. Ticking only ticks; "Bought" records the purchase and fills the pantry.
 (function(){'use strict';
+const HOST=window.HOST;
 const {h,icon,sheet,run,closeAll,Views}=App;
 const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 
@@ -24,11 +25,14 @@ Views.shopping={
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;const typed=q.value;q.value='';if(!run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'}))q.value=typed};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
       h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
+    // a meal plan that is not saved yet: to look at, not on the list
+    const dr=HOST?.more.draft,draft=dr?.items?.length&&panel({title:`From your draft, ${dr.label}`,action:txt('Open the plan',()=>HOST.send({op:'open',arg:'meals'}),{key:'dr-open'})},
+      h('p',{class:'note dnote'},`${dr.items.length} ${P.plural(dr.items.length,'ingredient')}, not on your list yet. They come here when you save the plan.`),dr.items.map(x=>h('div',{class:'row draftrow'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,x.name),x.need?.length?h('small',null,'For '+P.list(x.need)):null),x.q?P.qfig(x.q,x.u):null))));
     const by=new Map();for(const i of open){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}
     const groups=[...by].sort((a,b)=>Depts.order(a[0],b[0])).map(([d,l])=>panel({title:d||'Other',lead:P.deptDisc(d)},l.map(item)));
     const bought=got.length>0&&panel({title:'Bought',action:txt('Clear these',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})},got.map(i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true})));
     return{title:'Shopping',actions:[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean),
-      body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty('The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought))};
+      body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty(dr?.items?.length?'Nothing is on your list yet. What your draft needs stands below.':'The list is empty. Type something above, or open a recipe and put what is missing on the list.')),!groups.length&&bought,draft))};
   }};
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
 function standards(open){
@@ -49,6 +53,7 @@ function itemSheet(id){
   const s=sheet({title:i.name}),name=input({value:i.name}),aisle=P.aislePick(P.deptOf(i)),f=P.food(i.foodId);
   const a=amount({food:f,units:unitList(f,i.u),q:i.q,u:i.u||'pc',result:q=>q===null?'No amount: buy as needed.':f?Food.stockText(f):''});
   s.body(h('div',{class:'stack'},field('Name',name),a.el,field('Department',aisle),
+    i.plan?h('p',{class:'note'},'From your meal plan. If you change the amount here, your change stays when the plan changes.'):null,
     h('div',{class:'btns'},btn('Remove from the list',()=>{if(run({t:'shop.del',itemId:id},{say:i.name+' removed',sheet:s}))s.close()},'red'),btn('Mark as bought',()=>{s.close();record([id])}))));
   s.foot(btn('Save changes',()=>{
     const g=a.get();if(a.input.value.trim()&&!g)return s.error('Enter an amount above 0, or leave it empty.');
