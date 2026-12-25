@@ -6,11 +6,11 @@ const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 // "2 l Milch", "Milch 2 l", "3 Zitronen", "Milch"
 function parseLine(t){
   t=t.trim().replace(/\s+/g,' ');
-  const U='(kg|dag|g|ml|cl|dl|l|stk|stück|pc|pcs|pkg|pack|packs)\\.?',N='(\\d+(?:[.,]\\d+)?)';
-  let m=t.match(new RegExp(`^${N}\\s*(?:${U}\\s+|(?=[^\\d\\s.,]))\\s*(.+)$`,'i'));
-  if(m)return{name:m[3],q:KN.parseNum(m[1]),u:KN.unit(m[2]==='packs'?'pack':m[2]||'pc')};
+  const U='(kg|dag|g|ml|cl|dl|l|stk|stück|pc|pcs|pkg|pack|packs)\\.?',N='(\\d+(?:[.,]\\d+)?)',unit=u=>KN.unit(/^packs$/i.test(u)?'pack':u||'pc');
+  let m=t.match(new RegExp(`^${N}\\s*(?:${U}\\s+|\\s)(?!%|[x×]\\s*\\d|${U.replace('(','(?:')}$)\\s*(.+)$`,'i'));
+  if(m)return{name:m[3],q:KN.parseNum(m[1]),u:unit(m[2])};
   m=t.match(new RegExp(`^(.+?)[, ]+${N}\\s*${U}$`,'i'));
-  if(m)return{name:m[1],q:KN.parseNum(m[2]),u:KN.unit(m[3]==='packs'?'pack':m[3])};
+  if(m)return{name:m[1],q:KN.parseNum(m[2]),u:unit(m[3])};
   return{name:t,q:null,u:null};
 }
 const weekMoney=()=>{const w=KN.week(P.st(),KN.monday(App.today())),b=P.num(P.prof().budget);return `${P.eur(w.spentCents)}${b?' of '+P.eur(b*100):''} spent this week`};
@@ -21,7 +21,7 @@ Views.shopping={
   render(){
     const all=Object.values(P.st().shop).sort((a,b)=>a.at-b.at),open=all.filter(i=>!i.bought),got=all.filter(i=>i.bought),ticked=open.filter(i=>i.checked);
     const q=input({placeholder:'Add, for example “2 l Milch”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
-    const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;q.value='';run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'})};
+    const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;const typed=q.value;q.value='';if(!run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'}))q.value=typed};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
       h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
     const by=new Map();for(const i of open){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}
