@@ -2,6 +2,7 @@ process.env.TZ = 'Europe/Vienna';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const KN = require('../core.js');
+const Sync = require('../sync.js');
 
 const NOW = new Date(2026, 2, 10, 12).getTime();
 const TODAY = '2026-03-10';
@@ -456,4 +457,31 @@ test('one portion of a recipe goes into the diary without touching stock; unknow
   assert.equal(b.s.diary[id].n.kcal, 375);
   assert.throws(() => run(b.s, 'diary.add', { d: TODAY, meal: 'lunch', recipeId, q: 1, u: 'g' }), code('bad_unit'));
   assert.equal(KN.mergeData(empty(), file(b.s)).state.diary[id].recipeId, recipeId);
+});
+
+/* ---------- review of 25.12.2026 ---------- */
+
+const JOIN = (a, b) => KN.mergeData(a, JSON.parse(JSON.stringify(KN.exportData(b, NOW)))).state;
+const receiptOp = (rows, x) => ({ rid: 'r:0011', kind: 'receipt', store: 'Spar', d: TODAY, rows, ...x });
+const line = (name, q, cents, x) => ({ name, printed: name, count: 1, q, u: 'pc', cents, stock: true, loc: 'fridge', ...x });
+
+test('the same receipt added on two devices counts once after a merge', () => {
+  const a = box(), b = box();
+  const rows = [line('Milch', 1, 149), line('Milch', 1, 149), line('Brot', 1, 299)];
+  step(a, 'receipt.add', receiptOp(rows));
+  step(b, 'receipt.add', receiptOp([rows[0], rows[1], line('Brot', 2, 299)]));
+  const ab = JOIN(a.s, b.s), ba = JOIN(b.s, a.s);
+  assert.equal(KN.week(ab, KN.monday(TODAY)).spentCents, 597);
+  assert.deepEqual(KN.stock(ab, TODAY).map(x => x.q).sort(), [1, 1, 2]);
+  assert.deepEqual(ab.moves, ba.moves);
+  // on purpose a second time, and once more after everything was undone
+  step(a, 'receipt.add', receiptOp(rows, { again: true }));
+  assert.equal(Object.keys(a.s.buys).length, 6);
+  const before = b.s;
+  const c = box();
+  step(c, 'receipt.add', receiptOp(rows));
+  c.s = Sync.revert(c.s, empty(), NOW + 1e6);
+  step(c, 'receipt.add', receiptOp(rows), NOW + 2e6);
+  assert.equal(KN.stock(c.s, TODAY).length, 3);
+  assert.equal(b.s, before);
 });

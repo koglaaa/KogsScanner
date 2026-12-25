@@ -367,7 +367,9 @@ function draft(state, op, now) {
   };
   const tx = {
     state: next, now, today: ymd(now),
-    newId: () => `${op.id}-${serial++}`,
+    base: op.id, // what new ids begin with
+    newId: () => `${tx.base}-${serial++}`,
+    start(base) { tx.base = base; serial = 0; },
     put(name, record) {
       table(name)[record.id] = record;
       if (has(next.tomb, record.id)) delete table('tomb')[record.id];
@@ -646,7 +648,18 @@ const OPS = {
     if (!op.again && hasReceipt(tx.state, rid)) fail('repeat', 'This receipt was added before.');
     const d = haul && !op.d ? tx.today : needDate(op.d);
     const head = { kind: op.kind, rid, d, store: text(op.store) || null };
-    const done = op.rows.map(row => addRow(tx, row, head));
+    // The same receipt, entered on two devices before they met, gets the same ids there, so that a merge joins it instead of
+    // counting it twice. A receipt that was undone or deleted here before gets new ids: the old ones carry their tombstones.
+    const twin = row => `${rid}:${markId(row?.printed || row?.name)}`, times = new Map();
+    const fresh = rid && !op.again && ![...Object.keys(tx.state.buys), ...Object.keys(tx.state.tomb), ...Object.keys(tx.state.moves)].some(id => id.startsWith(rid + ':'));
+    const done = op.rows.map(row => {
+      if (fresh) {
+        const n = times.get(twin(row)) || 0;
+        times.set(twin(row), n + 1);
+        tx.start(`${twin(row)}:${n}`);
+      }
+      return addRow(tx, row, head);
+    });
     return { buys: done.map(x => x.buyId).filter(Boolean), lots: done.map(x => x.lotId).filter(Boolean) };
   },
   'buy.del'(tx, { buyId }) {
@@ -1252,7 +1265,9 @@ function mergeData(state, file) {
 
   const touched = new Set();
   for (const [id, m] of Object.entries(other.moves)) {
-    if (has(merged.moves, id)) continue;
+    const mine = get(merged.moves, id);
+    // the same receipt line, entered on two devices: the later one counts on both
+    if (mine && (m.at < mine.at || (m.at === mine.at && m.q <= mine.q))) continue;
     if (!has(merged.lots, m.lotId)) fail('bad_input', 'The backup has stock changes without their stock.');
     merged.moves[id] = m;
     touched.add(m.lotId);
