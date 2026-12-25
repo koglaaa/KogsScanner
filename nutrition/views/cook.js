@@ -16,8 +16,9 @@ function stateWord(r){
 // the picture of a recipe: its main department
 const mainDept=r=>{const l=r.ing.map(i=>P.deptOf(i));return ['Fish','Meat & sausage','Cans & jars','Pasta, rice & grains','Dairy & eggs','Fruit & vegetables'].find(d=>l.includes(d))||''};
 function samples(){
-  const have=P.st().foods,foods=Samples.foods().filter(f=>!have[f.id]);
-  run([...Samples.recipes().map(recipe=>({t:'recipe.save',recipe})),...foods.map(food=>({t:'food.save',food}))],{say:'Ten recipes added'});
+  // only what is not here: a sample that was changed since stays as it is
+  const have=P.st(),foods=Samples.foods().filter(f=>!have.foods[f.id]),list=Samples.recipes().filter(r=>!have.recipes[r.id]);
+  run([...list.map(recipe=>({t:'recipe.save',recipe})),...foods.map(food=>({t:'food.save',food}))],{say:`${list.length} ${P.plural(list.length,'recipe')} added`});
 }
 // ---- pictures: kept apart from the recipe (pictures.js) ----
 const face=(r,alt)=>{const d=Pictures.get(r.id);return d?h('span',{class:'disc pic'},h('img',{src:d,alt,decoding:'async'})):P.deptDisc(mainDept(r))};

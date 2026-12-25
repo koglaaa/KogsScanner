@@ -67,7 +67,7 @@ function preview(text){
 function recipes(){
   const n=size().recipes;
   const lack=Samples.recipes().filter(r=>!P.st().recipes[r.id]).length;
-  return [lack>0&&panel({title:'Sample recipes'},h('div',{class:'pbody stack'},h('p',null,'Ten high-protein recipes made with products from Hofer. Your own recipes stay as they are.'),h('div',{class:'btns'},btn('Add 10 sample recipes',()=>{Views.cook.samples();go('#cook')},'main')))),
+  return [lack>0&&panel({title:'Sample recipes'},h('div',{class:'pbody stack'},h('p',null,'Ten high-protein recipes made with products from Hofer. Recipes that are already here stay as they are.'),h('div',{class:'btns'},btn(`Add ${lack} sample ${P.plural(lack,'recipe')}`,()=>{Views.cook.samples();go('#cook')},'main')))),
     panel({title:'From Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,'Choose a JSON file with recipes. A recipe that is already here is replaced by the one from the file.'),h('div',{class:'btns'},pickFile('Choose a recipe file',text=>{
       let list;try{list=KN.recipesFromKalender(text)}catch{list=[]}
       if(!list.length)return toast('No recipes found in this file. Nothing was changed.',{ms:6000});

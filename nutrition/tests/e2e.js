@@ -319,7 +319,7 @@ const server=http.createServer((q,r)=>{
       await page.setViewportSize({width:390,height:844});await b('Discard').click();
     });
     await step('sample recipes: added in one step, values shown, one undo',async()=>{
-      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add 10 sample recipes').click();await toast('Ten recipes added');
+      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add 10 sample recipes').click();await toast('10 recipes added');
       assert.equal(await page.locator('.card').count(),n+10);await shot('cook-samples');await page.getByRole('link',{name:/Gnocchi bowl with salmon/}).click();await page.getByText('Per portion').first().waitFor();
       await page.getByRole('button',{name:/missing items? on the shopping list/}).click();await toast('on the shopping list');await b('Undo').click();
     });
