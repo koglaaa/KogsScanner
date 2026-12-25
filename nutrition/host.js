@@ -3,7 +3,7 @@
 // request to Morrow. The app itself does not change; where it must behave differently it asks `window.HOST`.
 //   window.MORROW = {store: {key: text}, sync, dark, hash, photos, tabs}   set by Morrow before this file
 //   window.MORROW.plan, and later {say: 'plan', plan, more}: what Meal planning has for some days, [{d, meal, name, recipeId?, slot, kind, ok, when}]; optional
-//   more: {draft: {label, items: [{name, q, u, need}]}, week: {n, of}, prep: {when, text}, saved: week with a sent list}   what only Morrow knows
+//   more: {water: {target, ml, list: [{id, at, ml}]}, draft: {label, items: [{name, q, u, need}]}, week: {n, of}, prep: {when, text}, saved: week with a sent list}   what only Morrow knows
 //   HOST.ask(op, arg) -> promise, rejects with {code}
 (function(){'use strict';
 const boot=window.MORROW||{},waiting=new Map(),heard={};

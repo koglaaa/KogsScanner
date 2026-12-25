@@ -423,8 +423,33 @@ mark{background:none;color:inherit;font-weight:700}
 .wholepic{display:block;max-width:100%;max-height:70vh;max-height:70dvh;margin:0 auto;border-radius:var(--rc)}
 @media(min-width:1000px){.photo{height:180px}}
 
+/* ---- a page that stands still (draw() in app.js): only the parts marked .pane scroll ----
+   The space of the scrollbar is always kept, on the page and in each part, so nothing moves sideways when a list gets
+   shorter than the window. That was what made the selectors above the list jump */
+@media(min-width:1000px){
+  html{scrollbar-gutter:stable}
+  html:has(>body.stands){scrollbar-gutter:auto;overflow:hidden}
+  html:has(>body.stands),body.stands,body.stands #shell{height:100%;min-height:0}
+  body.stands #page{height:100%;display:flex;flex-direction:column;padding-bottom:0}
+  body.stands #main{flex:1;min-height:0}
+  body.stands :is(.fill,.side){height:100%;min-height:0}
+  body.stands .fill{align-items:stretch;grid-template-rows:minmax(0,1fr)}
+  body.stands .side{display:flex;flex-direction:column;gap:12px}
+  body.stands .side>:not(.pane){flex:none}
+  body.stands .side>.pane{flex:1;min-height:0}
+  /* the edge gives the shadows of the cards room inside */
+  body.stands .pane{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;margin:0 -8px;padding:4px 0 24px 8px}
+  body.stands .cats{flex-wrap:wrap;gap:6px;overflow:visible;margin:0;padding:0}
+  body.stands .cat{width:auto;flex-direction:row;gap:7px;padding:3px 12px 3px 3px;border-radius:99px;box-shadow:inset 0 0 0 1px var(--line);font-size:.8125rem}
+  body.stands .cat[aria-pressed=true]{font-weight:500;background:var(--fill);box-shadow:inset 0 0 0 1px var(--edge)}
+  body.stands .cat .disc{width:28px;height:28px;min-height:0}
+  body.stands .cat .disc .ico{width:15px;height:15px}
+  body.stands .card[aria-current=page]{box-shadow:0 0 0 2px var(--green)}
+}
+@media(min-width:1000px) and (max-height:760px){body.stands #head{min-height:48px;padding-block:2px}}
 /* ---- inside Morrow (host.js): the sections are tabs on top, the logo and the way out belong to Morrow ---- */
 [data-theme] #page{max-width:none;padding:0 8px 24px}
+@media(min-width:1000px){[data-theme] body.stands #page{padding-bottom:0}}
 [data-theme] body{background:transparent}
 [data-theme] #nav{position:sticky;top:0;bottom:auto;height:auto;display:flex;flex-direction:row;gap:22px;padding:0;border:0;box-shadow:inset 0 -1px var(--line);background:var(--ground);overflow-x:auto;scrollbar-width:none}
 [data-theme] #nav{margin:0 8px}
@@ -436,7 +461,7 @@ mark{background:none;color:inherit;font-weight:700}
 [data-theme] #nav :is(a,a.scan) .ico,[data-theme] #nav a.scan[aria-current] .ico{width:18px;height:18px;padding:0;background:none;color:inherit;box-shadow:none}
 /* the page heading belongs to Morrow; the one in here stays below it */
 [data-theme] h1{font-size:1.5rem}
-[data-theme] .cats{margin-inline:-8px;padding-inline:8px}
+@media(max-width:999.9px){[data-theme] .cats{margin-inline:-8px;padding-inline:8px}}
 [data-theme] #shell{display:block;min-height:0}
 [data-theme] #head .gear{display:none}
 [data-theme] #toast{bottom:18px}
@@ -462,3 +487,10 @@ mark{background:none;color:inherit;font-weight:700}
 .draftrow .rt b{font-weight:500}
 .goodfor{padding:2px;flex-wrap:wrap;overflow:visible}
 .goodfor .chip{padding:6px 14px}
+/* Overview: water (kept by Morrow, the same as on its Today page) */
+.water{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:0 var(--pad) 14px}
+.water .bar{flex:1 1 100%;height:8px;border-radius:99px;overflow:hidden;background:#2b7fae2e}
+.water .bar i{display:block;height:100%;border-radius:inherit;background:#2b7fae;transition:width .3s}
+[data-theme=dark] .water .bar i{background:#6fbbe3}
+.water .btns{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.water .btn{padding-inline:6px;white-space:nowrap}

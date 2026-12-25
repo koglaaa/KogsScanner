@@ -3,6 +3,8 @@
 const {h,icon,sheet,run,closeAll,Views,go}=App;
 const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 let filter='all',query='',dept='',list=null;
+// another choice begins at the top of the list; the bar above it never moves
+const show=()=>{list.replaceChildren(groups());App.paneTop('pantry')};
 
 const row1=(s,find)=>row({title:P.mark(s.lot.name,find),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,find&&!find.test(s.lot.name)?[s.food?.brand,s.food?.de].filter(Boolean).map(t=>[P.mark(t,find),', ']):'',filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
 function groups(){
@@ -29,14 +31,14 @@ const add=text=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantr
 Views.pantry={
   render(arg){
     if(arg==='dates'){filter='dates';App.swap('#pantry')}
-    list=h('div');
+    list=h('div',{class:'pane','data-pane':'pantry'});
     const depts=[...new Set(KN.stock(P.st(),App.today()).filter(s=>s.lot.kind!=='batch').map(s=>P.deptOf(s.lot)||'Other'))].sort(Depts.order);if(!depts.includes(dept))dept='';
     const cats=depts.length>1&&h('div',{class:'cats',role:'group','aria-label':'Departments'},depts.map(d=>{const b=h('button',{type:'button',class:'cat','aria-pressed':String(dept===d),key:'d-'+d,onclick:()=>{
-      dept=dept===d?'':d;cats.querySelectorAll('.cat').forEach(x=>x.setAttribute('aria-pressed',String(x===b&&!!dept)));list.replaceChildren(groups())}},P.deptDisc(d),h('span',null,d));return b}));
-    const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();list.replaceChildren(groups())}});
-    const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;list.replaceChildren(groups())}});
+      dept=dept===d?'':d;cats.querySelectorAll('.cat').forEach(x=>x.setAttribute('aria-pressed',String(x===b&&!!dept)));show()}},P.deptDisc(d),h('span',null,d));return b}));
+    const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();show()}});
+    const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;show()}});
     list.append(groups());
-    return{title:'Pantry',actions:[KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack'},h('div',{class:'cols c2'},P.search(q),c.el),cats,list)};
+    return{title:'Pantry',stands:true,actions:[KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack side'},h('div',{class:'cols c2'},P.search(q),c.el),cats,list)};
   },
   leave(){query='';filter='all';dept=''}
 };

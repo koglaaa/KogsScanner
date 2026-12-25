@@ -81,6 +81,26 @@ function weekPanel(d){
     prep&&planLink(`Prepare ${P.dayName(prep.d)||P.dweek(prep.d)}, ${prep.from} to ${prep.to}`,P.list(prep.what),icon('pot'),'w-prep'),
     row({title:buy?`${buy} ${P.plural(buy,'item')} to buy`:'Nothing on your shopping list',sub:draft?.items.length?`${draft.items.length} more in your draft for ${draft.label}`:null,lead:icon('shopping'),href:'#shopping',key:'w-shop'}));
 }
+// ---- water: Morrow keeps it, this page shows it and asks for changes; the answer comes back with the next plan ----
+const litre=ml=>(ml/1000).toFixed(2);
+const drink=arg=>HOST.ask('water',arg).catch(()=>App.toast('That did not work. Nothing was changed.'));
+function waterPanel(d){
+  const w=window.HOST?.more.water;
+  if(!w||d!==App.today())return null;
+  return panel({title:'Water',fig:h('span',null,h('b',null,litre(w.ml)),` / ${litre(w.target)} L`),action:txt('Edit',waterSheet,{key:'water-edit','aria-label':'Correct the amounts or change the target'})},
+    h('div',{class:'water'},h('div',{class:'bar',role:'progressbar','aria-label':'Water today','aria-valuemin':'0','aria-valuemax':String(w.target),'aria-valuenow':String(Math.min(w.ml,w.target))},h('i',{style:`width:${Math.min(100,w.ml/w.target*100)}%`})),
+      h('div',{class:'btns'},btn('+250 ml',()=>drink({ml:250}),'small',{key:'water-250'}),btn('+500 ml',()=>drink({ml:500}),'small',{key:'water-500'}),btn('Other amount',waterSheet,'small',{key:'water-own'}))));
+}
+let waterShow=null;
+function waterSheet(){
+  const s=sheet({title:'Water today',onclose:()=>{waterShow=null}}),own=P.numIn(null,'ml'),goal=P.numIn(HOST.more.water.target,'ml'),top=h('div',{class:'stack'}),num=x=>KN.parseNum(x.input.value);
+  const add=()=>{const v=num(own);if(!(v>0&&v<=5000))return s.error('Enter an amount from 1 to 5,000 ml.');s.error('');own.input.value='';drink({ml:v})};
+  const save=()=>{const v=num(goal);if(!(v>=250&&v<=10000))return s.error('Enter a target from 250 to 10,000 ml.');s.error('');drink({target:v}).then(()=>s.close())};
+  waterShow=()=>{const w=HOST.more.water;if(!w)return;
+    top.replaceChildren(h('p',null,h('b',null,litre(w.ml)+' L'),` of ${litre(w.target)} L`),w.list.length?h('div',{class:'rows'},[...w.list].reverse().map(x=>row({title:x.ml+' ml',sub:new Date(x.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),after:ib('close',`Remove ${x.ml} ml`,()=>drink({drop:x.id}))}))):h('p',{class:'soft'},'Nothing yet today.'))};
+  waterShow();
+  s.body(h('div',{class:'stack'},top,h('div',{class:'two'},field('Add another amount',own),field('Target a day',goal)),h('div',{class:'btns'},btn('Add this amount',add,'main'),btn('Save the target',save))));
+}
 function hints(){
   const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>x.kind!=='soon').filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   const off=P.st().hints[COPY];
@@ -93,13 +113,14 @@ function hints(){
 }
 Views.today={
   render(){
+    waterShow?.();
     const d=App.day(),day=KN.day(P.st(),d);
     const meals=KN.MEALS.map(m=>{
       const list=day.meals[m],sum=KN.sumN(list.map(e=>e.n));
       return panel({title:P.MEAL[m],lead:P.disc(m,'m'),fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
         planOf(d,m).map(plannedRow),list.map(e=>row({title:e.name,sub:e.q?P.qty(e.q,e.u,!!e.foodId):e.note||'Quick entry',fig:P.track()==='none'?null:e.n.kcal===null?P.fig('–','kcal'):P.fig(P.nval('kcal',e.n.kcal),'kcal'),onclick:()=>entrySheet(e.id),key:'e-'+e.id})));
     });
-    return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},nextPanel(d),meals),h('div',{class:'stack sumcol'},weekPanel(d),sumPanel(d,day),soon(d),hints()))};
+    return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},nextPanel(d),meals),h('div',{class:'stack sumcol'},waterPanel(d),weekPanel(d),sumPanel(d,day),soon(d),hints()))};
   }};
 
 // ---- add something to a meal ----
