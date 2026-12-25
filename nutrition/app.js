@@ -179,6 +179,8 @@ function start(){
   notice();route();
   // what is missing for the meals of the week, sent from Meal planning
   HOST?.on('add',m=>{const r=run({t:'shop.add',items:m.items},{});if(r?.ids)HOST.send({op:'added',arg:r.ids.length})});
+  // a recipe that was made in Meal planning; the same id again changes it instead of adding a second one
+  HOST?.on('recipe',m=>{if(m.recipe?.id)run({t:'recipe.save',recipe:m.recipe},{})});
   if(!HOST&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   try{navigator.storage?.persist?.().catch(()=>{})}catch{}
   // a new day while the page stays open

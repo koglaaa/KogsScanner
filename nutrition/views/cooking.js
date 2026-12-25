@@ -163,7 +163,7 @@ function finish(r,n,o={}){
     const uses=lines.filter(x=>x.q>0).map(({name,foodId,lotId,q,u})=>({name,foodId:foodId||null,lotId,q,u}));
     const op={t:'recipe.cook',recipeId:r.id,portions:made.value,uses,loc:loc.value,date:date.get(),...(me.value&&{eat:{portions:me.value,d:today,meal:meal.value}})};
     const more=ot.value?[b=>({t:'lot.set',lotId:b.id,q:over(),why:'correct'})]:[];
-    if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();if(o.stay)o.after?.();else go('#cook/'+encodeURIComponent(r.id))}
+    if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();window.HOST?.send({op:'cooked',arg:{recipeId:r.id,portions:made.value}});if(o.stay)o.after?.();else go('#cook/'+encodeURIComponent(r.id))}
   },'main'));
 }
 // cooked without the step view: straight to what was used and eaten
