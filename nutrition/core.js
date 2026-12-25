@@ -501,7 +501,10 @@ function mergeTarget(tx, item) {
     if (old.checked || old.bought || !sameThing(old, item)) continue;
     if (old.q === null && item.q === null) return { old, q: null };
     if (old.q === null || item.q === null) continue;
-    const add = convert(null, item.q, item.u, old.u);
+    // a pack becomes pieces only when the food says how many it holds
+    const food = findFood(tx.state, item.foodId || old.foodId);
+    if (unit(item.u) !== unit(old.u) && [item.u, old.u].map(unit).includes('pack') && !food?.pack) continue;
+    const add = convert(food, item.q, item.u, old.u);
     if (add !== null) return { old, q: r3(old.q + add) };
   }
   return null;

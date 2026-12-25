@@ -521,3 +521,12 @@ test('the week leaves out what was undone', () => {
   b.s = Sync.revert(b.s, again, NOW + 2e3);
   assert.equal(KN.week(b.s, mon).cooked, 0);
 });
+
+test('a pack and pieces of the same thing join only when the pack size is known', () => {
+  const b = box(), list = () => Object.values(b.s.shop).map(i => `${i.q} ${i.u}`);
+  step(b, 'shop.add', { items: [{ name: 'Eier', q: 6, u: 'pc' }, { name: 'Eier', q: 1, u: 'pack' }] });
+  assert.deepEqual(list(), ['6 pc', '1 pack']);
+  const f = addFood(b, { name: 'Bio-Eier', pack: { q: 10, u: 'pc' } });
+  step(b, 'shop.add', { items: [{ name: 'Bio-Eier', foodId: f, q: 6, u: 'pc' }, { name: 'Bio-Eier', foodId: f, q: 1, u: 'pack' }] });
+  assert.deepEqual(list(), ['6 pc', '1 pack', '16 pc']);
+});
