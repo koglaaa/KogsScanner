@@ -230,18 +230,47 @@ function norm(s) {
     .replace(/([aou])e/g, '$1').replace(/\s+/g, ' ').trim();
 }
 
+// One search for every list. test: all words are in the texts, in any order. ranges: where they stand in the text as it is
+// shown, as [from, to] without overlaps, so that a list can mark them.
+function matcher(query) {
+  const words = [...new Set(norm(query).split(' ').filter(Boolean))];
+  const test = (...texts) => { const hay = texts.map(norm).join(' '); return words.every(w => hay.includes(w)); };
+  function ranges(shown) {
+    const from = [], to = [];
+    let plain = '', at = 0, vowel = false;
+    for (const ch of String(shown ?? '')) {
+      const end = at + ch.length;
+      for (const c of /\s/.test(ch) ? ' ' : ch.toLowerCase().replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '')) {
+        // "ae" counts as "a", like in norm
+        if (c === 'e' && vowel) { to[to.length - 1] = end; vowel = false; continue; }
+        plain += c; from.push(at); to.push(end);
+        vowel = 'aou'.includes(c);
+      }
+      at = end;
+    }
+    const hits = [];
+    for (const w of words) for (let i = plain.indexOf(w); i >= 0; i = plain.indexOf(w, i + w.length)) hits.push([from[i], to[i + w.length - 1]]);
+    const out = [];
+    for (const [a, b] of hits.sort((x, y) => x[0] - y[0])) {
+      const last = out[out.length - 1];
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]);
+    }
+    return out;
+  }
+  return { words, test, ranges };
+}
+
 function searchLocal(state, query, limit = 20) {
   const q = norm(query);
-  const words = q.split(' ').filter(Boolean);
+  const find = matcher(query);
   const lastUse = new Map();
   for (const e of Object.values(state.diary)) if (e.foodId) lastUse.set(e.foodId, Math.max(e.at, lastUse.get(e.foodId) || 0));
   const isCode = /^\d{8,14}$/.test(q);
   const rank = (food, saved) => {
     const names = [food.name, ...String(food.de || '').split(',')].map(norm);
-    const hay = [...names, norm(food.brand)].join(' ');
-    const hit = isCode ? sameCode(food.code, q) : words.every(w => hay.includes(w));
-    if (!hit) return null;
-    const starts = q && names.some(n => n.startsWith(q)) ? 0 : 1;
+    if (!(isCode ? sameCode(food.code, q) : find.test(food.name, food.de, food.brand))) return null;
+    // the whole name, its beginning, the beginning of a word, anywhere
+    const starts = !q ? 3 : names.includes(q) ? 0 : names.some(n => n.startsWith(q)) ? 1 : names.some(n => n.includes(' ' + q)) ? 2 : 3;
     return { food, key: [saved ? 0 : 1, starts, food.fav ? 0 : 1, -(lastUse.get(food.id) || 0)] };
   };
   const found = [
@@ -1324,7 +1353,7 @@ const KN = {
   NKEYS, MEALS, LOCS, KNError,
   parseNum, fmt, unit, parseQty, toBase, nutrients, sumN,
   checkCode, gtin14, sameCode,
-  fromOff, genericFoods, searchLocal,
+  fromOff, genericFoods, searchLocal, matcher,
   apply, stock, lotQty, available, pickLots,
   day, days, week,
   scale, recipeN, recipePortion, missing, suggest, shopText, hints,

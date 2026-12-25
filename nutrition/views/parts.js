@@ -70,6 +70,8 @@ const mealNow=()=>{const t=new Date().getHours()+new Date().getMinutes()/60;retu
 const disc=(key,kind='d')=>h('span',{class:'disc t-'+key},icon(kind+'-'+key));
 const deptOf=(i,...names)=>{const f=food(i.foodId);return Depts.of(i.aisle||f?.aisle||'',i.name||i.n||'',f?.name,f?.de,...names)};
 const deptDisc=d=>disc(Depts.key(d));
+// the text with what the search found in it marked; find comes from KN.matcher
+const mark=(text,find)=>{const out=[];let at=0;for(const [a,b] of find?.ranges(text)||[]){out.push(text.slice(at,a),h('mark',null,text.slice(a,b)));at=b}return at?[...out,text.slice(at)]:text};
 const search=el=>h('div',{class:'searchbar'},icon('search'),el);
 function panel(head,...rows){
   const kids=rows.flat(9).filter(Boolean);
@@ -190,6 +192,6 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
   setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
 
-window.P={disc,deptOf,deptDisc,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
+window.P={disc,deptOf,deptDisc,mark,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();

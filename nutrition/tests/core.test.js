@@ -501,7 +501,7 @@ test('a food that was deleted does not block cooking, buying or eating what refe
   const lot = addLot(other, f, 500);
   const joined = { s: JOIN(other.s, b.s) };
   assert.equal(joined.s.foods[f], undefined);
-  const entry = joined.s.diary[eat(joined, { lotId: lot, q: 200 })];
+  const eaten = eat(joined, { lotId: lot, q: 200 }), entry = joined.s.diary[eaten];
   assert.deepEqual([entry.foodId, entry.n.kcal, KN.lotQty(joined.s, lot)], [null, null, 300]);
   assert.throws(() => eat(b, { foodId: f, q: 1 }), code('missing'));
 });
@@ -541,4 +541,24 @@ test('saving a backup on one device does not undo answers given on another', () 
   assert.deepEqual([ab.profile.targets, ab.profile.backupAt, ab.profile.household], [{ protein: 140 }, NOW + 2e3, 2]);
   assert.deepEqual(ab.profile, ba.profile);
   assert.equal(JOIN(ab, ba), ab);
+});
+
+test('search: any word order, umlauts in every spelling, and the matched letters of the original text', () => {
+  const marked = (query, text) => KN.matcher(query).ranges(text).map(([a, b]) => text.slice(a, b));
+  const hit = (query, ...texts) => KN.matcher(query).test(...texts);
+  assert.deepEqual(marked('kase', 'Bergkäse'), ['käse']);
+  assert.deepEqual(marked('kaese', 'Bergkäse'), ['käse']);
+  assert.deepEqual(marked('käse', 'Bergkaese mild'), ['kaese']);
+  assert.deepEqual(marked('strasse', 'Hauptstraße 1'), ['straße']);
+  assert.deepEqual(marked('reis hendl', 'Hendl mit Reis'), ['Hendl', 'Reis']);
+  assert.deepEqual(marked('milch lch', 'Vollmilch'), ['milch']);
+  assert.deepEqual(marked('C++ [ <b>', 'C++ [x] <b>'), ['C++', '[', '<b>']);
+  assert.deepEqual(marked('', 'Milch'), []);
+  assert.ok(hit('spar milch', 'Milch', 'Spar'));
+  assert.ok(!hit('milch zzz', 'Milch', 'Spar'));
+  assert.ok(hit('suesskartoffel', 'Süßkartoffelpüree'));
+  // the whole name first, then its beginning, then the beginning of a word, then the rest
+  const b = box();
+  for (const name of ['Speiseeis', 'Bio Eis', 'Eistee', 'Eis']) addFood(b, { name });
+  assert.deepEqual(KN.searchLocal(b.s, 'eis', 4).map(f => f.name), ['Eis', 'Eistee', 'Bio Eis', 'Speiseeis']);
 });

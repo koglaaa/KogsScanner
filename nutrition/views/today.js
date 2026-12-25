@@ -62,20 +62,21 @@ function addSheet(d,m){
   const batches=home.filter(x=>x.lot.kind==='batch'),foods=home.filter(x=>x.lot.kind!=='batch');
   const recipes=Object.values(P.st().recipes).sort((a,b)=>b.fav-a.fav||a.name.localeCompare(b.name));
   const foodRow=f=>{const u=Food.lastUsed(f),n=KN.nutrients(f,u.q,u.u);return row({title:f.name,sub:[f.brand,P.qty(u.q,u.u,true)].filter(Boolean).join(', '),fig:P.track()!=='none'&&n.kcal!==null?P.fig(P.nval('kcal',n.kcal),'kcal'):null,onclick:()=>Food.openFood(f,ctx)})};
-  const lotRow=x=>row({title:x.lot.name,sub:x.lot.kind==='batch'?`Cooked, ${P.qty(x.q,'portion')} left, ${P.LOC[x.lot.loc].toLowerCase()}`:Food.lotLine(x),
+  const lotRow=(x,find)=>row({title:P.mark(x.lot.name,find),sub:x.lot.kind==='batch'?`Cooked, ${P.qty(x.q,'portion')} left, ${P.LOC[x.lot.loc].toLowerCase()}`:Food.lotLine(x),
     lead:x.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(x.lot)),onclick:()=>x.food&&x.lot.kind==='food'?Food.openFood(x.food,{...ctx,lotId:x.lot.id}):batchSheet(x,ctx)});
-  const recipeRow=r=>{const left=batches.filter(x=>x.lot.recipeId===r.id).reduce((a,x)=>a+x.q,0),k=KN.recipePortion(P.st(),r).partial.kcal;
-    return row({title:r.name,sub:left?`Recipe, ${P.qty(left,'portion')} cooked`:'Recipe, 1 portion',lead:P.deptDisc(Views.cook.mainDept(r)),fig:P.track()!=='none'?P.sfig('kcal',k):null,onclick:()=>recipeSheet(r,ctx)})};
+  const recipeRow=(r,find)=>{const left=batches.filter(x=>x.lot.recipeId===r.id).reduce((a,x)=>a+x.q,0),k=KN.recipePortion(P.st(),r).partial.kcal;
+    return row({title:P.mark(r.name,find),sub:left?`Recipe, ${P.qty(left,'portion')} cooked`:'Recipe, 1 portion',lead:P.deptDisc(Views.cook.mainDept(r)),fig:P.track()!=='none'?P.sfig('kcal',k):null,onclick:()=>recipeSheet(r,ctx)})};
   const group=(t,rows)=>rows.length?h('div',{class:'sect'},h('h3',null,t),h('div',{class:'rows'},rows)):null;
   const tabs={
     recent:()=>{const fav=Object.values(P.st().foods).filter(x=>x.fav).sort((a,b)=>a.name.localeCompare(b.name)),rec=Food.recent(12).filter(x=>!x.fav);
-      return [group('Cooked portions',batches.map(lotRow)),group('Favourites',fav.map(foodRow)),group('Recent',rec.map(foodRow)),
+      return [group('Cooked portions',batches.map(x=>lotRow(x))),group('Favourites',fav.map(foodRow)),group('Recent',rec.map(foodRow)),
         !fav.length&&!rec.length&&!batches.length&&h('p',{class:'soft'},'Type a name above. 106 basic foods such as Apfel or Reis are built in, and what you use shows up here next time.')]},
-    recipes:()=>recipes.length?h('div',{class:'rows'},recipes.map(recipeRow)):h('p',{class:'soft'},'No recipes yet. Add some under Cook.'),
-    pantry:()=>[home.length?h('div',{class:'rows'},[...batches,...foods].map(lotRow)):h('p',{class:'soft'},'Nothing in the pantry.'),
+    recipes:()=>recipes.length?h('div',{class:'rows'},recipes.map(r=>recipeRow(r))):h('p',{class:'soft'},'No recipes yet. Add some under Cook.'),
+    pantry:()=>[home.length?h('div',{class:'rows'},[...batches,...foods].map(x=>lotRow(x))):h('p',{class:'soft'},'Nothing in the pantry.'),
       blocked>0&&h('p',{class:'note'},`${blocked} ${P.plural(blocked,'item')} past the use-by date ${blocked===1?'is':'are'} not listed.`)]};
-  const own=t=>{const w=KN.normName(t).split(' ').filter(Boolean),hit=n=>w.every(x=>KN.normName(n).includes(x));
-    return [...[...batches,...foods].filter(x=>hit([x.lot.name,x.food?.brand,x.food?.de].filter(Boolean).join(' '))).slice(0,5).map(lotRow),...recipes.filter(r=>hit(r.name)).slice(0,5).map(recipeRow)]};
+  let whole='';// the word for which all matches were asked for, not only the first five of each kind
+  const own=(t,find)=>{const lots=[...batches,...foods].filter(x=>find.test(x.lot.name,x.food?.brand,x.food?.de)),rec=recipes.filter(r=>find.test(r.name)),n=whole===t?1e9:5,more=Math.max(0,lots.length-n)+Math.max(0,rec.length-n);
+    return [...lots.slice(0,n).map(x=>lotRow(x,find)),...rec.slice(0,n).map(r=>recipeRow(r,find)),...more?[row({title:`Show ${more} more from the pantry and recipes`,lead:icon('plus'),onclick:()=>{whole=t;f.show()}})]:[]]};
   const f=Food.finder({ctx,own,placeholder:'Food, recipe or pantry item',pick:x=>Food.openFood(x,ctx),start:()=>{
     const box=h('div',{class:'stack'}),show=k=>{addTab=k;box.replaceChildren(...[tabs[k]()].flat(9).filter(Boolean))};show(addTab);
     return h('div',{class:'stack'},

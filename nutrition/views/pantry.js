@@ -4,24 +4,28 @@ const {h,icon,sheet,run,closeAll,Views,go}=App;
 const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 let filter='all',query='',dept='',list=null;
 
-const line=s=>row({title:s.lot.name,lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
+const row1=(s,find)=>row({title:P.mark(s.lot.name,find),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,find&&!find.test(s.lot.name)?[s.food?.brand,s.food?.de].filter(Boolean).map(t=>[P.mark(t,find),', ']):'',filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
 function groups(){
-  const words=query.toLowerCase().split(/\s+/).filter(Boolean),all=KN.stock(P.st(),App.today());
-  const hit=all.filter(s=>(!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept)&&words.every(w=>(s.lot.name+' '+(s.food?.brand||'')+' '+(s.food?.de||'')).toLowerCase().includes(w)));
+  const all=KN.stock(P.st(),App.today()),find=query?KN.matcher(query):null,line=s=>row1(s,find);
+  const found=find?all.filter(s=>find.test(s.lot.name,s.food?.brand,s.food?.de)):all,hit=found.filter(s=>!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept);
   if(!all.length)return h('div',{class:'cols c2'},panel(null,P.empty('Nothing in the pantry yet. One receipt fills it: the PDF from the shop’s app, or a photo of the receipt or of your groceries.',h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn',href:'#scan'},icon('scan'),'Scan a barcode'),btn('Search by name',add))));
-  if(!hit.length)return h('p',{class:'soft'},query?`Nothing here matches “${query}”.`:'Nothing here.');
+  // a search that finds nothing always says where else it is, or how to go on
+  const none=()=>find?panel(null,found.length?P.empty(`Nothing in this part of the pantry matches “${query}”.`,btn(`Show ${found.length} in the whole pantry`,()=>{filter='all';dept='';App.redraw()},'main'))
+    :P.empty(`Nothing in the pantry matches “${query}”.`,btn(`Put “${query}” in the pantry`,()=>add(query),'main'),btn(`Put “${query}” on the shopping list`,()=>run({t:'shop.add',items:[{name:query,foodId:null,q:null,u:null,aisle:'',need:[],src:'me'}]},{say:query+' is on the shopping list'})))):null;
+  if(!hit.length)return none()||h('p',{class:'soft'},'Nothing here.');
   if(filter==='dates'){
     const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
+    if(find&&!d.length&&!rest.length)return none();
     return h('div',{class:'cols c2'},d.length?panel({title:'Expired or expiring soon'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'No date entered'},rest.map(line)));
   }
   const batch=hit.filter(s=>s.lot.kind==='batch'&&(filter==='all'||s.lot.loc===filter)),food=l=>hit.filter(s=>s.lot.kind!=='batch'&&s.lot.loc===l);
   const cooked=batch.length&&panel({title:'Cooked portions'},batch.map(line));
   const locs=(filter==='all'?['fridge','freezer','pantry']:[filter]).map(l=>[l,food(l)]).filter(x=>x[1].length).map(([l,x])=>panel({title:P.LOC[l]},x.map(line)));
-  if(!cooked&&!locs.length)return h('p',{class:'soft'},`Nothing in the ${P.LOC[filter].toLowerCase()}.`);
+  if(!cooked&&!locs.length)return none()||h('p',{class:'soft'},`Nothing in the ${P.LOC[filter].toLowerCase()}.`);
   const col=[cooked,...locs].filter(Boolean);
   return h('div',{class:'cols '+(col.length>2?'c3':'c2')},col.length>3?[h('div',{class:'stack'},col[0],col[1]),...col.slice(2)]:col);
 }
-const add=()=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantry'}));
+const add=text=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantry'}),{text:typeof text==='string'?text:''});
 Views.pantry={
   render(arg){
     if(arg==='dates'){filter='dates';App.swap('#pantry')}

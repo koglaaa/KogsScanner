@@ -227,13 +227,15 @@ function fillForm(s,{food:f,code,ctx={},title,intro,preset='',warnings=[]}){
 function finder({ctx,start,pick,own,placeholder='Name of a food'}){
   const q=input({type:'search',placeholder,enterkeyhint:'search','aria-label':'Search for a food',autocapitalize:'off'});
   const out=h('div');
-  const foodRow=f=>row({title:f.name,sub:P.foodSub(f),fig:f.n.kcal!==null&&P.track()!=='none'?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,onclick:()=>pick(f)});
+  // a basic food has a German name too; it is shown, so that one sees why it was found
+  const foodRow=(f,find)=>row({title:P.mark(f.name,find),sub:[f.de&&[P.mark(f.de,find),', '],P.mark(P.foodSub(f),find)],fig:f.n.kcal!==null&&P.track()!=='none'?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,onclick:()=>pick(f)});
   const show=()=>{
     const t=q.value.trim();
     if(!t){out.replaceChildren(...[start()].flat(9).filter(Boolean));return}
     const digits=/^[\d\s-]{8,}$/.test(t);
     const list=digits?[]:KN.searchLocal(P.st(),t,12);
-    out.replaceChildren(h('div',{class:'rows'},!digits&&own?.(t),list.map(foodRow),
+    const find=digits?null:KN.matcher(t),mine=digits?[]:own?.(t,find)||[];
+    out.replaceChildren(digits||mine.length||list.length?'':h('p',{class:'soft'},`Nothing saved matches “${t}”.`),h('div',{class:'rows'},mine,list.map(f=>foodRow(f,find)),
       row({title:digits?'Look up barcode '+t.replace(/\D/g,''):`Search Open Food Facts for “${t}”`,sub:digits?null:'Sends only this word',lead:icon('search'),onclick:()=>submit()}),
       !digits&&row({title:`Enter “${t}” yourself`,sub:'From the label or a rough estimate',lead:icon('plus'),onclick:()=>openForm({food:null,ctx,intro:null,preset:t})})));
   };
@@ -265,12 +267,12 @@ const recent=(n=8)=>{
 };
 // pickFood: a sheet that ends with one food
 // with the camera on top when a pack is at hand
-function pickFood(title,pick,{scan,sub}={}){
+function pickFood(title,pick,{scan,sub,text}={}){
   let cam=null;const s=sheet({title,sub,tall:true,onclose:()=>cam?.destroy()});
   const ctx={pick:(f,linked)=>{closeTo(s);pick(f,linked)}};
   const f=finder({ctx,pick:ctx.pick,start:()=>{const l=recent(12);return l.length?h('div',{class:'rows'},l.map(x=>row({title:x.name,sub:P.foodSub(x),onclick:()=>ctx.pick(x)}))):h('p',{class:'soft'},'Type a name, or at least 8 digits of a barcode.')}});
   if(!scan){
-    s.body(h('div',{class:'stack'},f.form,f.out));f.input.focus();
+    s.body(h('div',{class:'stack'},f.form,f.out));f.input.focus();if(text){f.input.value=text;f.show()}
     s.foot(btn([icon('scan'),'Scan the barcode'],()=>{s.close();pickFood(title,pick,{scan:true,sub})}));return;
   }
   const box=h('section',{class:'stage','aria-label':'Camera'}),msg=h('p',{role:'alert',class:'warn err',hidden:true});
