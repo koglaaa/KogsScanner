@@ -479,7 +479,8 @@ function addStock(tx, food, name, op, extra) {
 
 function addEntry(tx, op) {
   const d = needDate(op.d), m = meal(op.meal), note = text(op.note);
-  const base = { d, meal: m, note, foodId: null, lotId: null, q: null, u: null, moveIds: [] };
+  // slot: the meal of a meal plan this was, "<day>.<meal>"; the plan shows it as eaten while the entry is there
+  const base = { ...(text(op.slot) && { slot: text(op.slot) }), d, meal: m, note, foodId: null, lotId: null, q: null, u: null, moveIds: [] };
   if (op.recipeId && !op.lotId) {
     // a portion that is not in stock as cooked food: the diary only, no stock changes
     const recipe = need(tx, 'recipes', op.recipeId), q = positive(op.q);
@@ -837,6 +838,9 @@ const OPS = {
     return { id: foodId };
   },
   'diary.add'(tx, op) {
+    // a planned meal is logged once, however often it is asked for
+    const same = text(op.slot) && Object.values(tx.state.diary).find(e => e.slot === op.slot);
+    if (same) return { id: same.id };
     return { id: addEntry(tx, op).id };
   },
   'diary.edit'(tx, op) {
@@ -856,6 +860,8 @@ const OPS = {
         if (id) patch.moveIds = [...entry.moveIds, id];
       }
     }
+    // moved to another meal it is no longer the planned one
+    if (entry.slot && ((patch.d ?? entry.d) !== entry.d || (patch.meal ?? entry.meal) !== entry.meal)) patch.slot = null;
     tx.update('diary', entry, patch);
     return { id: entry.id };
   },
@@ -869,7 +875,7 @@ const OPS = {
     const d = needDate(op.d);
     const ids = (op.entryIds || []).map(entryId => {
       const { id, at, up, ...rest } = need(tx, 'diary', entryId);
-      return tx.create('diary', { ...rest, d, meal: op.meal ? meal(op.meal) : rest.meal, lotId: null, moveIds: [] }).id;
+      return tx.create('diary', { ...rest, slot: null, d, meal: op.meal ? meal(op.meal) : rest.meal, lotId: null, moveIds: [] }).id;
     });
     return { ids };
   },

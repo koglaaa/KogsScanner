@@ -47,7 +47,7 @@ function listPanels(on){
     return h('a',{class:'card',href:'#cook/'+enc(x.id),key:'r-'+x.id,'aria-current':on===x.id?'page':null},pic,h('b',null,P.mark(x.name,find)),by.length>0&&h('small',null,'with ',by.map((n,i)=>[i?', ':'',P.mark(n,find)])),h('small',null,[time(x)||P.qty(x.serves,'portion'),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')),fit&&h('small',{class:'fit'},least&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],fit))};
   const ok=KN.suggest(P.st(),App.today(),{}),box=h('div',{class:'stack'}),draw=()=>box.replaceChildren(...results().filter(Boolean));
   const q=input({type:'search',placeholder:'Search recipes and ingredients','aria-label':'Search recipes and ingredients',value:query,key:'q',oninput:()=>{query=q.value.trim();draw()}});
-  const c=choice({label:'Time',hide:true,cls:'tabs onpanel',value:maxMin,options:[[0,'Any time'],[20,'20 min'],[40,'40 min'],[60,'1 hour']],onchange:v=>{maxMin=v;App.redraw()}});
+  const c=choice({label:'Time',hide:true,cls:'tabs onpanel',value:maxMin,options:[[0,'Any time'],[20,'20 min'],[30,'30 min'],[45,'45 min'],[60,'1 hour']],onchange:v=>{maxMin=v;App.redraw()}});
   function results(){
   const find=query?KN.matcher(query):null,hit=r=>!find||find.test(r.name,...r.ing.map(i=>i.n),...r.tags||[]),fits=ok.filter(r=>hit(r.recipe)),show=fits.filter(r=>!maxMin||r.recipe.total&&r.recipe.total<=maxMin),slow=fits.length-show.length;
   const out=all.filter(r=>hit(r)&&!ok.some(x=>x.recipe.id===r.id));
@@ -87,7 +87,7 @@ function detail(r,title){
 Views.cook={
   samples,mainDept,
   render(id,mode){
-    maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,40,60].includes(maxMin))maxMin=0;
+    maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,30,45,60].includes(maxMin))maxMin=[20,30,45,60].find(m=>m>=maxMin)||0;
     if(id==='new'||mode==='edit')return editor(id);
     const all=P.st().recipes,r=id?all[id]:null;
     const plus=h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'));
@@ -139,6 +139,9 @@ function editor(id){
     shot.replaceChildren(d?h('img',{src:d,alt:'Picture of the recipe'}):P.deptDisc(mainDept(r)),h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',set),d?btn('Remove picture',()=>set(null),'small'):''));
   }
   drawPic();
+  // for which meals Meal planning may take it; other tags stay as they are. Without one it is a lunch or dinner
+  const good=h('div',{class:'chips goodfor',role:'group','aria-label':'Good for'},KN.MEALS.map(m=>{
+    const on=()=>r.tags.some(t=>t.toLowerCase()===m),b=h('button',{type:'button',class:'btn small chip','aria-pressed':String(on()),onclick:()=>{r.tags=on()?r.tags.filter(t=>t.toLowerCase()!==m):[...r.tags,m];keep();b.setAttribute('aria-pressed',String(on()))}},h('span',null,P.MEAL[m]));return b}));
   const steps=h('textarea',{class:'in',rows:7,oninput:()=>{r.steps=steps.value.split('\n').map(s=>s.trim()).filter(Boolean);keep()}});steps.value=r.steps.join('\n');
   const note=h('textarea',{class:'in',rows:2,oninput:()=>{r.note=note.value;keep()}});note.value=r.note||'';
   const save=()=>{
@@ -150,7 +153,7 @@ function editor(id){
   return{title:src?'Edit recipe':'New recipe',plain:true,head:[h('button',{type:'button',class:'ib','aria-label':'Leave without saving',onclick:()=>{drop();go(back)}},icon('left')),h('h1',null,src?'Edit recipe':'New recipe')],
     actions:[btn('Save recipe',save,'main small')],
     body:h('div',{class:'cols c2 editor'},
-      h('div',{class:'stack'},err,panel(null,shot,h('div',{class:'pbody stack'},field('Name',name),h('div',{class:'two'},numField('serves','Makes','portions'),numField('total','Total time','min'),numField('active','Hands-on time','min'),numField('keeps','Keeps in the fridge','days')))),
+      h('div',{class:'stack'},err,panel(null,shot,h('div',{class:'pbody stack'},field('Name',name),h('div',{class:'field'},h('span',null,'Good for',h('em',null,' none chosen: lunch and dinner')),good),h('div',{class:'two'},numField('serves','Makes','portions'),numField('total','Total time','min'),numField('active','Hands-on time','min'),numField('keeps','Keeps in the fridge','days')))),
         panel({title:'Ingredients'},h('div',{class:'pbody stack'},ings,h('div',{class:'btns three'},btn('Type a name',()=>{push({n:'',q:null,u:'g',aisle:'',foodId:null});drawIng(true)}),btn('Search foods',()=>Food.pickFood('Add an ingredient',f=>push(fromFood(f)))),
           h('button',{type:'button',class:'btn',onclick:()=>{App.scanFor={label:'Adding to '+(r.name||'the recipe'),back:App.loc.hash,recipe:(f,q,u)=>{r.ing.push(fromFood(f,q,u));keep();App.redraw()}};go('#scan')}},'Scan barcode'))))),
       h('div',{class:'stack'},panel(null,h('div',{class:'pbody stack'},field('Steps',steps,'one per line; “15 min” becomes a timer'),field('Note',note,'optional'))),

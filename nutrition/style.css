@@ -450,3 +450,16 @@ mark{background:none;color:inherit;font-weight:700}
 /* the grounds of Morrow, so that the frame shows no edge */
 :root[data-theme]{--ground:#fff;--panel:#fff;--fill:#e6ebf0;--press:#d9e0e7;--ink:#172633;--soft:#4a5967;--line:#d3dae0;--edge:#b9c4cd;--r:12px;--rc:8px}
 :root[data-theme=dark]{--ground:#0f151b;--panel:#0f151b;--fill:#24313d;--press:#2e3d4b;--ink:#e9eff4;--soft:#afbbc6;--line:#34414d;--edge:#4e5d6b;--lift:2px 4px 12px rgb(0 0 0/.45);--lifton:2px 4px 16px rgb(0 0 0/.7)}
+/* Overview: the next meal, planned rows, the draft of Meal planning */
+.nextm{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px var(--pad)}
+.nextm>div{flex:1 1 12rem;min-width:0}
+.nextm small{color:var(--soft)}
+.nextm h2{font-size:1.25rem;overflow-wrap:anywhere}
+.row.plan{align-items:center}
+.row.plan .rt b{font-weight:500}
+.row .logb{flex:none;padding-right:var(--pad)}
+.dnote{padding:0 var(--pad) 12px}
+.draftrow .rt b{font-weight:500}
+.goodfor{padding:2px;flex-wrap:wrap;overflow:visible}
+.goodfor .chip{padding:6px 14px}
+.photo:has(>.disc){height:132px}
