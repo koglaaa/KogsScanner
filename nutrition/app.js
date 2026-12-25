@@ -44,7 +44,7 @@ function sheet({title,sub,body,foot,tall,onclose,focus}){
   // the page behind stays where it is
   for(const t of ['wheel','touchmove'])back.addEventListener(t,e=>{if(!sbody.contains(e.target)||sbody.scrollHeight<=sbody.clientHeight)e.preventDefault()},{passive:false});
   back.addEventListener('pointerdown',e=>downOnBack=e.target===back);
-  back.addEventListener('click',e=>{if(e.target===back&&downOnBack)s.close()});
+  back.addEventListener('click',e=>{if(e.target===back&&downOnBack&&e.detail<2)s.close()}); // not the second half of a double click
   back.addEventListener('keydown',e=>{
     if(e.key==='Escape'){e.stopPropagation();s.close()}
     if(e.key==='Tab'){
@@ -78,6 +78,14 @@ function sheet({title,sub,body,foot,tall,onclose,focus}){
   return s;
 }
 const closeAll=()=>{for(const s of [...stack].reverse())s.close()};
+
+// After a button that counts a meal or a purchase, the second click of a double click does nothing: neither the same
+// again, nor whatever came up in its place.
+let counted=false;
+document.addEventListener('click',e=>{
+  if(e.detail>1&&counted){e.preventDefault();e.stopPropagation();return}
+  counted=!!e.target.closest?.('[data-once]');
+},true);
 
 // ---- toast ----
 let toastTimer=0;

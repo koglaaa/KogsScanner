@@ -457,6 +457,36 @@ const server=http.createServer((q,r)=>{
       await p.evaluate(()=>localStorage.setItem('kogsnutrition-sync',JSON.stringify({url:'https://script.google.com/macros/s/abc/exec',key:'k'.repeat(40),rev:3,at:Date.now()-5*864e5})));
       await p.goto(URL0+'?3#today');await p.getByText('Not synced since').waitFor();await c2.close();
     });
+    await step('inside Morrow, wide: meal states, order, double clicks, shopping and recipes stand still',async()=>{
+      const c4=await browser.newContext({viewport:{width:1120,height:660},reducedMotion:'reduce',serviceWorkers:'block'}),p=await c4.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.message));
+      await c4.route('**/nutrition/?hosted',async r=>{const x=await r.fetch();r.fulfill({response:x,body:(await x.text()).replace('<script src="','<script src="morrow-test.js"></script><script src="host.js"></script><script src="')})});
+      await c4.route('**/morrow-test.js',r=>r.fulfill({contentType:'text/javascript',body:`const d=new Date().toLocaleDateString('sv');window.MORROW={store:{},hash:'#today',tabs:true,plan:[
+        {d,meal:'breakfast',slot:d+'.breakfast',kind:'cook',name:'Porridge',recipeId:'r1',ok:true,done:true},{d,meal:'dinner',slot:d+'.dinner',kind:'cook',name:'Curry',recipeId:'r2'},{d,meal:'snack',slot:d+'.snack',kind:'quick',name:'Protein shake',when:'16:30',ok:true}]}`}));
+      await p.clock.setFixedTime(new Date().setHours(15,0,0,0));
+      await p.goto(URL0+'?hosted');await p.getByText('Protein shake').waitFor();
+      await p.evaluate(()=>{App.run([{t:'recipe.save',recipe:{id:'r1',name:'Porridge',serves:1,ing:[{n:'Oats',q:50,u:'g'}]}},{t:'recipe.save',recipe:{id:'r2',name:'Curry',serves:1,ing:[{n:'Chicken breast',q:200,u:'g'}]}}])});
+      assert.deepEqual(await p.locator('.mblock h2').allTextContents(),['Breakfast','Lunch','Snack','Dinner']);
+      await p.getByText('Eaten, nutrition not logged').first().waitFor();
+      const count=()=>p.evaluate(()=>Object.keys(Store.state.diary).length);
+      await p.getByRole('button',{name:'Complete log: Porridge'}).dblclick();assert.equal(await count(),1);
+      await p.getByRole('button',{name:'Add nutrition: Protein shake'}).click();await p.locator('.sheet').getByLabel(/Calories|Energy/).first().fill('200');await p.locator('.sfoot button').click();
+      assert.equal(await count(),2);assert.equal(await p.getByRole('button',{name:/Protein shake/,exact:false}).filter({hasText:'Add nutrition'}).count(),0);
+      // two ticked items: a double click on "Save, next item" records one purchase
+      await p.evaluate(()=>{App.run({t:'shop.add',items:Array.from({length:60},(_,i)=>({name:'Thing '+i,q:1,u:i?'pc':'cup'}))});const ids=Object.keys(Store.state.shop);App.run(ids.slice(0,2).map(itemId=>({t:'shop.check',itemId,checked:true})));App.go('#shopping')});
+      const top=()=>p.locator('.shopbar').evaluate(e=>e.getBoundingClientRect().top),y=await top();
+      await p.locator('.pane').evaluate(e=>{e.scrollTop=300});const at=await p.locator('.pane').evaluate(e=>e.scrollTop);
+      await p.getByRole('checkbox',{name:'Thing 30',exact:true}).evaluate(e=>e.click());
+      assert.equal(await p.locator('.pane').evaluate(e=>e.scrollTop),at);assert.equal(await top(),y);assert.equal(await p.evaluate(()=>scrollY),0);
+      await p.getByRole('button',{name:'Mark ticked as bought'}).click();await p.locator('.sheet').getByRole('button',{name:'Save, next item'}).dblclick();
+      assert.equal(await p.evaluate(()=>Object.keys(Store.state.buys).length),1);await p.keyboard.press('Escape');
+      // the list of recipes keeps its place, the recipe that is opened starts at its top
+      await p.evaluate(()=>{App.run(Array.from({length:14},(_,i)=>({t:'recipe.save',recipe:{name:'Dish '+i,serves:1,ing:Array.from({length:12},(_,k)=>({n:'Part '+k,q:1,u:'g'}))}})));App.go('#cook')});
+      const list=p.locator('[data-pane=recipes]'),detail=()=>p.locator('[data-pane^="recipe "]');
+      await list.evaluate(e=>{e.scrollTop=200});await detail().evaluate(e=>{e.scrollTop=150});assert.equal(await list.evaluate(e=>e.scrollTop),200);
+      await p.getByRole('link',{name:/Dish 7/}).evaluate(e=>e.click());await p.getByRole('heading',{name:'Dish 7'}).waitFor();
+      assert.equal(await list.evaluate(e=>e.scrollTop),200);assert.equal(await detail().evaluate(e=>e.scrollTop),0);
+      assert.deepEqual(errs,[]);await c4.close();
+    });
     await step('a receipt goes on being read when its page is left, and waits to be checked',async()=>{
       const c2=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),p=await c2.newPage();
       let letGo;const held=new Promise(ok=>letGo=ok);

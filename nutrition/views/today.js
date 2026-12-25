@@ -74,7 +74,7 @@ function logWord(x){
   const r=recipeOf(x),lot=cookedLot(r);
   return !r||P.track()!=='none'&&(lot?lot.lot.n?.kcal:KN.recipePortion(P.st(),r).partial.kcal.v)!=null?'Add nutrition':'Complete log';
 }
-const logBtn=x=>{const t=logWord(x);return btn(t,()=>logPlanned(x),'small',{key:'log-'+x.slot,'aria-label':t+': '+x.name})};
+const logBtn=x=>{const t=logWord(x);return btn(t,()=>logPlanned(x),'small',{'data-once':true,key:'log-'+x.slot,'aria-label':t+': '+x.name})};
 const planMain=(x,text)=>recipeHref(x)?h('a',{class:'tap',href:recipeHref(x),key:'p-'+x.slot},text):h('div',{class:'still'},text);
 const planText=(x,next)=>h('span',{class:'rt'},h('b',null,x.name),h('small',null,[next&&'Up next',x.when,stateText(x)].filter(Boolean).join(' · ')));
 const plannedRow=(x,next)=>h('div',{class:'row plan'+(next?' next':'')},planMain(x,planText(x,next)),x.d<=App.today()&&h('span',{class:'logb'},logBtn(x)));
@@ -219,7 +219,7 @@ function batchSheet(x,{d=App.today(),meal=P.mealNow(),after}={}){
   const mc=mealPick(d,meal);
   s.body(h('div',{class:'stack'},h('div',null,a.el,left),U==='pack'&&h('p',{class:'note'},'The size of this pack is not known, so 1 is the whole pack. Enter 0.5 for half of it, or give the size in the pantry under “Counted in”.'),mc.el));
   s.foot(btn('Log as eaten',()=>{const g=a.get();if(!g)return s.error('Enter an amount above 0.');
-    logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U})},'main'));
+    logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,lotId:l.id,q:g.q,u:U})},'main',{'data-once':true}));
 }
 // one portion of a recipe: from cooked portions when there are some, else in the diary only
 function recipeSheet(r,{d=App.today(),meal=P.mealNow(),after}={}){
@@ -241,7 +241,7 @@ function recipeSheet(r,{d=App.today(),meal=P.mealNow(),after}={}){
   s.foot(h('div',{class:'btns'},d===App.today()&&btn('I just cooked it',()=>{s.close();Cooking.justCooked(r,{meal:mc.value,after})}),
     btn('Log as eaten',()=>{const g=a.get(),x=lot();if(!g)return s.error('Enter an amount above 0.');
       if(x&&g.q>x.q+.001)return s.error(`Only ${P.qty(x.q,'portion')} left there. Lower the amount or choose “Not from the pantry”.`);
-      logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,q:g.q,u:'portion',...(x?{lotId:x.lot.id}:{recipeId:r.id})})},'main')));
+      logged(mc.value,s,after)({t:'diary.add',d,meal:mc.value,q:g.q,u:'portion',...(x?{lotId:x.lot.id}:{recipeId:r.id})})},'main',{'data-once':true})));
 }
 function quickSheet(d,m,planned){
   const s=sheet({title:planned?'Add nutrition':'Type in calories',sub:'For '+P.MEAL[m].toLowerCase()});

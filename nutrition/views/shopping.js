@@ -24,7 +24,7 @@ Views.shopping={
     const q=input({placeholder:'Add, for example “2 l Milch”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;const typed=q.value;q.value='';if(!run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'}))q.value=typed};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
-      h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{disabled:!ticked.length,key:'rec'}))));
+      h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{'data-once':true,disabled:!ticked.length,key:'rec'}))));
     // a meal plan that is not saved yet: to look at, not on the list
     const dr=HOST?.more.draft,draft=dr?.items?.length&&panel({title:`From your draft, ${dr.label}`,action:txt('Open the plan',()=>HOST.send({op:'open',arg:'meals'}),{key:'dr-open'})},
       h('p',{class:'note dnote'},`${dr.items.length} ${P.plural(dr.items.length,'ingredient')}, not on your list yet. They come here when you save the plan.`),dr.items.map(x=>h('div',{class:'row draftrow'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,x.name),x.need?.length?h('small',null,'For '+P.list(x.need)):null),x.q?P.qfig(x.q,x.u):null))));
@@ -51,7 +51,7 @@ function standing({open,got,ticked,q,add,draft,dr}){
   const groups=[today.length&&group('For today’s meals',icon('clock'),today,' today'),...byDept(rest).map(([d,l])=>group(d||'Other',P.deptDisc(d),l))].filter(Boolean);
   const counts=[`${open.length} to buy`,ticked.length&&`${ticked.length} ticked`,got.length&&`${got.length} bought`].filter(Boolean).join(', ');
   const bar=h('div',{class:'shopbar'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
-    h('p',{class:'soft counts','aria-live':'polite'},counts),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'',{disabled:!ticked.length,key:'rec'}),
+    h('p',{class:'soft counts','aria-live':'polite'},counts),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'',{'data-once':true,disabled:!ticked.length,key:'rec'}),
     !HOST&&h('a',{class:'btn',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'));
   const list=h('div',{class:'pane','data-pane':'shopping'},
     groups.length?h('div',{class:'scols'},groups):h('p',{class:'soft sempty'},emptyText(dr)),
@@ -115,7 +115,7 @@ function record(ids){
       store=where.value;d=day.value;
       if(run({t:'shop.buy',itemId:i.id,name:i.name,foodId:f?.id||null,q:g.q,u:g.u,cents:p===null?null:Math.round(p*100),store:store||null,d,...(inP.checked&&{stock:{loc:loc.value,date:date.get()}})},
         {say:inP.checked?'Bought, added to pantry':'Bought',sheet:s}))next();
-    },'main')));
+    },'main',{'data-once':true})));
   }
   show();
 }
