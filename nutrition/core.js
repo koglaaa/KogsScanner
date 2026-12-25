@@ -343,9 +343,10 @@ function stock(state, today) {
 // Ids decide when both sides have one; otherwise the names do.
 const sameThing = (a, b) => (a.foodId && b.foodId ? a.foodId === b.foodId : !!norm(a.name) && norm(a.name) === norm(b.name));
 
-const matching = (state, wanted, today) => {
+// inStock: stock(state, today), handed in by a caller that asks for many things at once
+const matching = (state, wanted, today, inStock = stock(state, today)) => {
   const name = wanted.name || findFood(state, wanted.foodId)?.name;
-  return stock(state, today).filter(s => s.state !== 'blocked' && sameThing({ foodId: wanted.foodId, name }, s.lot));
+  return inStock.filter(s => s.state !== 'blocked' && sameThing({ foodId: wanted.foodId, name }, s.lot));
 };
 
 // Sum of the lots in unit `to`; lots that cannot be converted are left out (count says how many fit).
@@ -1020,8 +1021,8 @@ function recipePortion(state, recipe) {
   return { n: complete(partial), partial };
 }
 
-function missingOne(state, ing, today) {
-  const lots = matching(state, { foodId: ing.foodId, name: ing.n }, today);
+function missingOne(state, ing, today, inStock) {
+  const lots = matching(state, { foodId: ing.foodId, name: ing.n }, today, inStock);
   const u = ing.q === null ? null : unit(ing.u || 'pc');
   if (!u) return { ing, need: null, have: null, short: null, status: 'unknown' };
   const needed = { q: ing.q, u };
@@ -1034,7 +1035,7 @@ function missingOne(state, ing, today) {
   };
 }
 
-const missing = (state, recipe, portions, today) => scale(recipe, portions).ing.map(i => missingOne(state, i, today));
+const missing = (state, recipe, portions, today, inStock = stock(state, today)) => scale(recipe, portions).ing.map(i => missingOne(state, i, today, inStock));
 
 // German words for the allergen tags Open Food Facts uses, so that "Milch" also excludes "milk".
 const ALLERGEN_DE = {
@@ -1068,13 +1069,14 @@ function avoidance(state, recipe) {
 
 // Returns [{recipe, missing, all, soon, note}], best first.
 function suggest(state, today, { maxMin } = {}) {
-  const soonLots = stock(state, today).filter(s => s.state === 'soon' || s.state === 'check');
+  const inStock = stock(state, today);
+  const soonLots = inStock.filter(s => s.state === 'soon' || s.state === 'check');
   return Object.values(state.recipes)
     .filter(r => !(maxMin && r.total > maxMin))
     .map(recipe => {
       const { excluded, note } = avoidance(state, recipe);
       if (excluded) return null;
-      const rows = missing(state, recipe, recipe.serves, today);
+      const rows = missing(state, recipe, recipe.serves, today, inStock);
       const soon = recipe.ing.filter(i => soonLots.some(s => sameThing({ foodId: i.foodId, name: i.n }, s.lot))).length;
       return { recipe, missing: rows, all: rows.length > 0 && rows.every(m => m.status === 'have'), soon, note };
     })

@@ -562,3 +562,15 @@ test('search: any word order, umlauts in every spelling, and the matched letters
   for (const name of ['Speiseeis', 'Bio Eis', 'Eistee', 'Eis']) addFood(b, { name });
   assert.deepEqual(KN.searchLocal(b.s, 'eis', 4).map(f => f.name), ['Eis', 'Eistee', 'Bio Eis', 'Speiseeis']);
 });
+
+test('suggestions read the stock once, not once per ingredient', () => {
+  const b = box();
+  addLot(b, addFood(b, { name: 'Reis' }), 500);
+  for (let i = 0; i < 20; i++) step(b, 'recipe.save', { recipe: { name: 'R' + i, serves: 1, ing: [{ n: 'Reis', q: 100, u: 'g' }, { n: 'Ei', q: 1, u: 'pc' }] } });
+  const { moves } = b.s;
+  let reads = 0;
+  const watched = Object.defineProperty({ ...b.s }, 'moves', { get() { reads++; return moves; } });
+  const out = KN.suggest(watched, TODAY);
+  assert.deepEqual(out[0].missing.map(m => m.status), ['have', 'none']);
+  assert.equal(reads, 1);
+});
