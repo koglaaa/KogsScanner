@@ -485,3 +485,23 @@ test('the same receipt added on two devices counts once after a merge', () => {
   assert.equal(KN.stock(c.s, TODAY).length, 3);
   assert.equal(b.s, before);
 });
+
+test('a food that was deleted does not block cooking, buying or eating what refers to it', () => {
+  const b = box();
+  const f = addFood(b, { name: 'Reis', n: N({ kcal: 350 }) });
+  const { id: recipeId } = step(b, 'recipe.save', { recipe: { name: 'Reis', serves: 2, ing: [{ n: 'Reis', q: 100, u: 'g', foodId: f }] } });
+  step(b, 'shop.add', { items: [{ name: 'Reis', foodId: f, q: 1, u: 'pack' }] });
+  const other = { s: b.s };
+  step(b, 'food.del', { foodId: f });
+  const batch = step(b, 'recipe.cook', { recipeId, portions: 2, uses: [{ name: 'Reis', foodId: f, lotId: null, q: 100, u: 'g' }] });
+  assert.equal(b.s.lots[batch.id].n.kcal, null); // unknown, not 0
+  const { lotId } = step(b, 'shop.buy', { itemId: Object.keys(b.s.shop)[0], q: 1, u: 'pack', d: TODAY, stock: { loc: 'pantry' } });
+  assert.equal(KN.lotQty(b.s, lotId), 1);
+  // stock another device added before it heard that the food is gone
+  const lot = addLot(other, f, 500);
+  const joined = { s: JOIN(other.s, b.s) };
+  assert.equal(joined.s.foods[f], undefined);
+  const entry = joined.s.diary[eat(joined, { lotId: lot, q: 200 })];
+  assert.deepEqual([entry.foodId, entry.n.kcal, KN.lotQty(joined.s, lot)], [null, null, 300]);
+  assert.throws(() => eat(b, { foodId: f, q: 1 }), code('missing'));
+});

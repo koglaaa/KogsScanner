@@ -395,6 +395,9 @@ function useFood(tx, id) {
   return tx.put('foods', { ...food, at: tx.now, up: tx.now });
 }
 
+// For a food that a saved record only refers to: it may have been deleted since, here or on another device. Its values are unknown then.
+const knownFood = (tx, id) => (id && findFood(tx.state, id) ? useFood(tx, id) : null);
+
 // The only way stock changes; returns the move id, or null when nothing changes.
 function move(tx, lotId, q, why, ref) {
   const amount = r3(q);
@@ -461,8 +464,7 @@ function addEntry(tx, op) {
   const lot = op.lotId ? need(tx, 'lots', op.lotId) : null;
   if (lot && op.foodId && lot.foodId && lot.foodId !== op.foodId) fail('bad_input', 'That stock is a different food.');
   if (lot && usedUp(lot, d)) fail('expired', 'The use-by date of this stock has passed.');
-  const foodId = op.foodId || lot.foodId;
-  const food = foodId ? useFood(tx, foodId) : null;
+  const food = op.foodId && !lot ? useFood(tx, op.foodId) : knownFood(tx, op.foodId || lot.foodId);
   let n, name;
   if (lot?.kind === 'batch') {
     if (u !== 'portion') fail('bad_unit', 'Cooked food is counted in portions.');
@@ -472,7 +474,7 @@ function addEntry(tx, op) {
   }
   const id = tx.newId();
   const moveIds = lot ? [move(tx, lot.id, -lotAmount(food, lot, q, u), 'eat', id)] : [];
-  return tx.put('diary', { id, ...base, name, foodId: foodId || null, lotId: lot ? lot.id : null, q, u, n, moveIds, at: tx.now, up: tx.now });
+  return tx.put('diary', { id, ...base, name, foodId: food ? food.id : null, lotId: lot ? lot.id : null, q, u, n, moveIds, at: tx.now, up: tx.now });
 }
 
 // A move made before its lot changed from pieces to g/ml still counts in pieces.
@@ -539,8 +541,7 @@ function recipeRecord(r) {
 // Takes one ingredient out of stock (only when a lot is named) and returns what it contributed.
 function useIngredient(tx, use, batchId) {
   const lot = use.lotId ? need(tx, 'lots', use.lotId) : null;
-  const foodId = use.foodId || lot?.foodId;
-  const food = foodId ? useFood(tx, foodId) : null;
+  const food = knownFood(tx, use.foodId || lot?.foodId);
   const q = use.q === null || use.q === undefined ? null : positive(use.q);
   if (lot) {
     if (usedUp(lot, tx.today)) fail('expired', 'The use-by date of this stock has passed.');
@@ -877,8 +878,8 @@ const OPS = {
   },
   'shop.buy'(tx, op) {
     const item = op.itemId ? need(tx, 'shop', op.itemId) : null;
-    const foodId = op.foodId || item?.foodId || null;
-    const food = foodId ? useFood(tx, foodId) : null;
+    const food = op.foodId ? useFood(tx, op.foodId) : knownFood(tx, item?.foodId);
+    const foodId = food ? food.id : null;
     const name = text(op.name) || item?.name || food?.name || fail('bad_input', 'A name is needed.');
     const q = positive(op.q), u = knownUnit(op.u);
     const cents = op.cents ?? null;
