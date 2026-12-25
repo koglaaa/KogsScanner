@@ -24,9 +24,9 @@ function sumPanel(d,day){
   const wide=h('div',{class:'onlywide'},panel({title:'Nutrition values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
   const tg=P.prof().targets||{},own=P.MACROS.filter(k=>tg[k]!=null).map(k=>`${P.nval(k,tg[k])} ${k==='kcal'?'kcal':'g '+P.SHORT[k].toLowerCase()}`);
   const phone=h('section',{class:'hero onlyphone','aria-label':'Values of the day'},
-    h('div',{class:'top'},h('p',{class:'kc'},h('span',null,P.partial(day.sum.kcal)?'Eaten, at least':'Eaten'),h('b',null,day.logged&&day.sum.kcal.v===null?'–':P.nval('kcal',day.sum.kcal.v||0)),' kcal'),
+    h('div',{class:'top'},h('p',{class:'kc'},h('span',null,P.partial(day.sum.kcal)?'Eaten, at least':'Eaten'),h('b',null,day.sum.kcal.v===null?'–':P.nval('kcal',day.sum.kcal.v)),' kcal'),
       day.logged?txt('All values',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}):h('a',{class:'txt',href:'#scan'},'Scan food')),
-    h('dl',null,P.MACROS.slice(1).map(k=>{const s=day.sum[k];return h('div',null,h('dt',null,P.SHORT[k]),h('dd',null,P.partial(s)&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],day.logged&&s.v===null?'–':P.nval(k,s.v||0),h('small',null,' g')))})),
+    h('dl',null,P.MACROS.slice(1).map(k=>{const s=day.sum[k];return h('div',null,h('dt',null,P.SHORT[k]),h('dd',null,P.partial(s)&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],s.v===null?'–':P.nval(k,s.v),h('small',null,' g')))})),
     h('p',{class:'foot'},!day.logged?'Nothing logged':P.gaps(day.sum)||(own.length?'Your own values: '+own.join(', '):`${day.sum.kcal.total} ${P.plural(day.sum.kcal.total,'entry','entries')}`)));
   return [phone,wide];
 }

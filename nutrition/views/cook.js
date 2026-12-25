@@ -42,9 +42,9 @@ const time=r=>r.total?r.total>=60?`${Math.floor(r.total/60)} h${r.total%60?` ${r
 function listPanels(on){
   const all=Object.values(P.st().recipes);
   if(!all.length)return [panel(null,P.empty('No recipes yet. Start with ten high-protein recipes made with products from Hofer, or write your own.',btn('Add 10 sample recipes',samples,'main wide',{key:'samples'}),h('a',{class:'btn',href:'#cook/new'},'Write a recipe'),h('a',{class:'btn',href:'#more/recipes'},'Import recipes from a file')))];
-  const rec=r=>{const x=r.recipe,n=KN.recipeN(P.st(),x).perPortion,fit=P.track()!=='none'&&[n.kcal.v!==null&&P.nval('kcal',n.kcal.v)+' kcal',n.protein.v!==null&&Math.round(n.protein.v)+' g protein'].filter(Boolean).join(', ');
+  const rec=r=>{const x=r.recipe,n=KN.recipeN(P.st(),x).perPortion,fit=P.track()!=='none'&&[n.kcal.v!==null&&P.nval('kcal',n.kcal.v)+' kcal',n.protein.v!==null&&Math.round(n.protein.v)+' g protein'].filter(Boolean).join(', '),least=fit&&(P.partial(n.kcal)||P.partial(n.protein));
     const pic=face(x,'');if(stateWord(r))pic.append(h('span',{class:'tag'},stateWord(r)));
-    return h('a',{class:'card',href:'#cook/'+enc(x.id),key:'r-'+x.id,'aria-current':on===x.id?'page':null},pic,h('b',null,x.name),h('small',null,[time(x)||P.qty(x.serves,'portion'),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')),fit&&h('small',{class:'fit'},fit))};
+    return h('a',{class:'card',href:'#cook/'+enc(x.id),key:'r-'+x.id,'aria-current':on===x.id?'page':null},pic,h('b',null,x.name),h('small',null,[time(x)||P.qty(x.serves,'portion'),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')),fit&&h('small',{class:'fit'},least?'At least ':'',fit))};
   const ok=KN.suggest(P.st(),App.today(),{}),show=ok.filter(r=>!maxMin||r.recipe.total&&r.recipe.total<=maxMin),slow=ok.length-show.length;
   const out=all.filter(r=>!ok.some(x=>x.recipe.id===r.id));
   const c=choice({label:'Time',hide:true,cls:'tabs onpanel',value:maxMin,options:[[0,'Any time'],[20,'20 min'],[40,'40 min'],[60,'1 hour']],onchange:v=>{maxMin=v;App.redraw()}});
