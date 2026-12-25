@@ -505,3 +505,19 @@ test('a food that was deleted does not block cooking, buying or eating what refe
   assert.deepEqual([entry.foodId, entry.n.kcal, KN.lotQty(joined.s, lot)], [null, null, 300]);
   assert.throws(() => eat(b, { foodId: f, q: 1 }), code('missing'));
 });
+
+test('the week leaves out what was undone', () => {
+  const b = box();
+  const lot = addLot(b, addFood(b), 500);
+  const { id: recipeId } = step(b, 'recipe.save', { recipe: { name: 'R', serves: 2, ing: [] } });
+  const start = b.s, mon = KN.monday(TODAY);
+  step(b, 'lot.set', { lotId: lot, q: 0, why: 'waste' });
+  assert.equal(KN.week(b.s, mon).wasted.length, 1);
+  b.s = Sync.revert(b.s, start, NOW + 1e3);
+  assert.equal(KN.week(b.s, mon).wasted.length, 0);
+  const again = b.s;
+  step(b, 'recipe.cook', { recipeId, portions: 2, uses: [] });
+  assert.equal(KN.week(b.s, mon).cooked, 1);
+  b.s = Sync.revert(b.s, again, NOW + 2e3);
+  assert.equal(KN.week(b.s, mon).cooked, 0);
+});

@@ -952,7 +952,9 @@ function week(state, mondayYmd) {
   const entries = Object.values(state.diary).filter(e => inWeek(e.d));
   const loggedDays = new Set(entries.map(e => e.d)).size;
   const buys = Object.values(state.buys).filter(b => inWeek(b.d));
-  const moves = Object.values(state.moves);
+  // Undo keeps the move and adds an opposite one ("undo:<move>:<time>"), so what was undone is left out here
+  const undone = new Set(Object.values(state.moves).filter(m => m.why === 'undo' && m.id.startsWith('undo:')).map(m => m.id.slice(5, m.id.lastIndexOf(':'))));
+  const moves = Object.values(state.moves).filter(m => !undone.has(m.id));
   const cooked = moves.filter(m => m.why === 'cook' && m.q > 0 && inWeek(state.lots[m.lotId]?.cooked)).length;
   const wasted = moves.filter(m => m.why === 'waste' && inWeek(ymd(m.at))).map(m => {
     const lot = state.lots[m.lotId];
