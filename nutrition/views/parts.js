@@ -21,7 +21,8 @@ const thin='\u202f';
 const n0=(v,d)=>{const s=KN.fmt(v,d),[a,b]=s.split('.');return a.replace(/\B(?=(\d{3})+$)/g,thin)+(b?'.'+b:'')};
 const nval=(k,v)=>k==='salt'&&v>0&&v<.01?'<0.01':n0(v,v>=100?0:NUT[k][2]);
 const plural=(n,one,many)=>n===1?one:many||(/[^aeou]y$/.test(one)?one.slice(0,-1)+'ies':one+'s');
-const UNIT={pc:['piece','pieces'],pack:['pack','packs'],portion:['portion','portions']};
+const UNIT={pc:['piece','pieces'],pack:['pack','packs'],portion:['portion','portions'],
+  cup:['cup','cups'],clove:['clove','cloves'],can:['can','cans'],pinch:['pinch','pinches'],bunch:['bunch','bunches'],slice:['slice','slices']};
 function qty(q,u,serving){ // "150 g", "1.2 kg", "2 pieces"
   if(q==null)return '';
   if(u==='g'&&q>=1000)return n0(q/1000,2)+' kg';

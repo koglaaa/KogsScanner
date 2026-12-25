@@ -48,6 +48,15 @@ function unit(u) {
   return has(MASS, c) || has(VOLUME, c) || ['pc', 'pack', 'portion'].includes(c) ? c : null;
 }
 
+// Units that are only counted ("2 cups"), and any other word someone wrote: the shopping list and recipes keep them as
+// they are. They add up with the same word only, and are never turned into an amount of stock.
+const COUNTED = { cup: 'cup', cups: 'cup', tasse: 'cup', tassen: 'cup', clove: 'clove', cloves: 'clove', zehe: 'clove', zehen: 'clove', can: 'can', cans: 'can', tin: 'can', tins: 'can', dose: 'can', dosen: 'can',
+  pinch: 'pinch', pinches: 'pinch', prise: 'pinch', prisen: 'pinch', bunch: 'bunch', bunches: 'bunch', bund: 'bunch', slice: 'slice', slices: 'slice', scheibe: 'slice', scheiben: 'slice' };
+function anyUnit(u) {
+  const s = String(u ?? '').trim().toLowerCase().replace(/\.$/, '');
+  return unit(s) || get(COUNTED, s) || s.slice(0, 20) || null;
+}
+
 // Result is always in g, ml or pc; "6 x 1,5 l" is the total.
 function parseQty(str) {
   const m = String(str ?? '').trim().toLowerCase()
@@ -77,8 +86,9 @@ function toBase(food, q, u) {
 // Amount q of unit `from` expressed in unit `to`, or null when the food cannot tell.
 function convert(food, q, from, to) {
   const f = unit(from), t = unit(to);
-  if (!f || !t || !isNum(q)) return null;
-  if (f === t) return q;
+  if (!isNum(q)) return null;
+  if (anyUnit(from) && anyUnit(from) === anyUnit(to)) return q;
+  if (!f || !t) return null;
   // a counted pack ("6 pc"), or one of unknown size, converts to pieces without any weight
   if (f === 'pack' && t === 'pc') {
     const p = food && food.pack;
@@ -523,7 +533,7 @@ function ratio(tx, entry, q, u) {
   return x === null ? fail('bad_unit', 'These units cannot be converted for this food.') : x / entry.q;
 }
 
-const itemUnit = (q, u) => (q === null ? null : knownUnit(u || 'pc'));
+const itemUnit = (q, u) => (q === null ? null : anyUnit(u || 'pc'));
 const shopQty = q => (q === null || q === undefined ? null : positive(q));
 
 // Same food or name and amounts that can be added: both unknown, or units of one kind.
@@ -534,7 +544,7 @@ function mergeTarget(tx, item) {
     if (old.q === null || item.q === null) continue;
     // a pack becomes pieces only when the food says how many it holds
     const food = findFood(tx.state, item.foodId || old.foodId);
-    if (unit(item.u) !== unit(old.u) && [item.u, old.u].map(unit).includes('pack') && !food?.pack) continue;
+    if (anyUnit(item.u) !== anyUnit(old.u) && [item.u, old.u].map(unit).includes('pack') && !food?.pack) continue;
     const add = convert(food, item.q, item.u, old.u);
     if (add !== null) return { old, q: r3(old.q + add) };
   }
@@ -1101,7 +1111,7 @@ function recipePortion(state, recipe) {
 
 function missingOne(state, ing, today, inStock) {
   const lots = matching(state, { foodId: ing.foodId, name: ing.n }, today, inStock);
-  const u = ing.q === null ? null : unit(ing.u || 'pc');
+  const u = ing.q === null ? null : anyUnit(ing.u || 'pc');
   if (!u) return { ing, need: null, have: null, short: null, status: 'unknown' };
   const needed = { q: ing.q, u };
   const have = total(lots, findFood(state, ing.foodId), u);
@@ -1435,7 +1445,7 @@ const recipesToKalender = state => Object.fromEntries(Object.values(state.recipe
 
 const KN = {
   NKEYS, MEALS, LOCS, KNError,
-  parseNum, fmt, unit, parseQty, toBase, nutrients, sumN,
+  parseNum, fmt, unit, anyUnit, parseQty, toBase, nutrients, sumN,
   checkCode, gtin14, sameCode,
   fromOff, genericFoods, searchLocal, matcher,
   apply, stock, lotQty, available, pickLots,

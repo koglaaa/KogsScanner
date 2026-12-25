@@ -7,7 +7,7 @@ const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
 // "2 l Milch", "Milch 2 l", "3 Zitronen", "Milch"
 function parseLine(t){
   t=t.trim().replace(/\s+/g,' ');
-  const U='(kg|dag|g|ml|cl|dl|l|stk|stück|pc|pcs|pkg|pack|packs)\\.?',N='(\\d+(?:[.,]\\d+)?)',unit=u=>KN.unit(/^packs$/i.test(u)?'pack':u||'pc');
+  const U='(kg|dag|g|ml|cl|dl|l|stk|stück|pc|pcs|pkg|pack|packs|cups?|tassen?|cloves?|zehen?|cans?|tins?|dosen?|bunch(?:es)?|bund|slices?|scheiben?|pinch(?:es)?|prisen?)\\.?',N='(\\d+(?:[.,]\\d+)?)',unit=u=>KN.anyUnit(/^packs$/i.test(u)?'pack':u||'pc');
   let m=t.match(new RegExp(`^${N}\\s*(?:${U}\\s+|\\s)(?!%|[x×]\\s*\\d|${U.replace('(','(?:')}$)\\s*(.+)$`,'i'));
   if(m)return{name:m[3],q:KN.parseNum(m[1]),u:unit(m[2])};
   m=t.match(new RegExp(`^(.+?)[, ]+${N}\\s*${U}$`,'i'));
@@ -95,7 +95,8 @@ function record(ids){
     const i=P.st().shop[ids[n]];if(!i)return next();
     let f=P.food(i.foodId);
     s.title(i.name,ids.length>1?`Bought, ${n+1} of ${ids.length}`:'Bought');
-    const make=()=>amount({food:f,units:unitList(f,i.u),q:i.q??1,u:i.u||(f?'pack':'pc'),result:(q,u)=>q===null?'Enter an amount.':f&&KN.toBase(f,q,u)&&!['g','ml'].includes(u)?`${P.qty(q,u)} = ${P.qty(KN.toBase(f,q,u).q,f.per)}`:P.qty(q,u)});
+    const word=i.u&&!KN.unit(i.u);
+    const make=()=>amount({food:f,units:unitList(f,word?null:i.u),q:word?1:i.q??1,u:word?'pack':i.u||(f?'pack':'pc'),result:(q,u)=>q===null?'Enter an amount.':f&&KN.toBase(f,q,u)&&!['g','ml'].includes(u)?`${P.qty(q,u)} = ${P.qty(KN.toBase(f,q,u).q,f.per)}`:P.qty(q,u)});
     let a=make();const abox=h('div',null,a.el);
     const price=P.numIn(null,'€',{'aria-label':'Price in euros'}),day=input({type:'date',value:d});
     const mine=Array.isArray(P.prof().stores)&&P.prof().stores.length?P.prof().stores:STORES;
@@ -104,7 +105,7 @@ function record(ids){
     const inP=h('input',{type:'checkbox',checked:true,onchange:()=>{box.querySelectorAll('input').forEach(x=>x.disabled=!inP.checked)}});
     const loc=P.place(last?.loc||Depts.place(P.deptOf(i))),date=P.dateForm(null),box=h('div',{class:'stack'},loc.el,date.el);
     const link=btn(f?'Values: '+f.name:'Add nutrition values',()=>Food.pickFood(`Which food is “${i.name}”?`,x=>{f=P.food(x.id)||x;const g=a.get();a=make();if(g&&unitList(f).some(y=>y[0]===g.u))a.set(g.q,g.u);abox.replaceChildren(a.el);link.textContent='Values: '+f.name}));
-    s.body(h('div',{class:'stack'},abox,h('div',{class:'two'},field('Price',price,'optional'),field('Day',day)),where.el,
+    s.body(h('div',{class:'stack'},word&&i.q&&h('p',{class:'note'},`On your list: ${P.qty(i.q,i.u)}. Say what you bought.`),abox,h('div',{class:'two'},field('Price',price,'optional'),field('Day',day)),where.el,
       h('label',{class:'checkline'},inP,h('b',null,'Put it in the pantry')),box,h('div',{class:'btns'},link)));
     s.foot(h('div',{class:'btns'},ids.length>1&&btn('Skip this item',next),btn(n<ids.length-1?'Save, next item':'Save purchase',()=>{
       const g=a.get();if(!g)return s.error('Enter an amount above 0.');

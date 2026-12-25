@@ -627,3 +627,18 @@ test('two devices that send the same plan have one line after a merge', () => {
   const m = KN.mergeData(a.s, KN.exportData(b.s, NOW)).state;
   assert.deepEqual(Object.values(m.shop).map(i => i.q), [10]);
 });
+
+test('units that are only counted stay with their amount: cup, clove and any other word', () => {
+  let s = JSON.parse(JSON.stringify(KN.apply({ v: 1, rev: 0, foods: {}, diary: {}, lots: {}, moves: {}, recipes: {}, shop: {}, buys: {}, profile: {}, hints: {}, marks: {}, tomb: {}, done: [] },
+    { id: 'u1', t: 'shop.add', items: [{ name: 'Rice', q: 1, u: 'cup' }, { name: 'Garlic', q: 1, u: 'clove' }, { name: 'Dill', q: 2, u: 'sprig' }] }, 1).state));
+  const step = (op, now = 2) => (s = KN.apply(s, op, now).state);
+  step({ id: 'u2', t: 'shop.add', items: [{ name: 'Rice', q: 2, u: 'cups' }, { name: 'Garlic', q: 100, u: 'g' }] });
+  const list = () => Object.values(s.shop).map(i => `${i.name} ${i.q} ${i.u}`).sort();
+  assert.deepEqual(list(), ['Dill 2 sprig', 'Garlic 1 clove', 'Garlic 100 g', 'Rice 3 cup']);
+  assert.match(KN.shopText(s), /Rice 3 cup/);
+  step({ id: 'u3', t: 'shop.plan', plan: '2026-W52', items: [{ key: 'flour|cup', name: 'Flour', q: 2, u: 'cup', need: ['Bread'] }] });
+  assert.ok(list().includes('Flour 2 cup'));
+  step({ id: 'u4', t: 'recipe.save', recipe: { name: 'R', serves: 1, ing: [{ n: 'Stock', q: 1, u: 'cup' }] } });
+  const m = KN.missing(s, Object.values(s.recipes)[0], 1, '2026-12-25')[0];
+  assert.deepEqual([m.status, m.short], ['none', { q: 1, u: 'cup' }]);
+});

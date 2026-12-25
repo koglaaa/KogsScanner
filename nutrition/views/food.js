@@ -5,7 +5,7 @@ const {btn,txt,ib,row,field,input,numIn,choice,amount,label,warn}=P;
 
 // amount q of unit `from` in the unit a stock is counted in, or null
 function conv(f,q,from,to){
-  if(from===to)return q;
+  if(from===to||KN.anyUnit(from)===KN.anyUnit(to))return q;
   if(from==='pack'&&to==='pc')return f?.pack?(f.pack.u==='pc'?q*f.pack.q:null):q;
   const a=KN.toBase(f,q,from),one=KN.toBase(f,1,to);
   return a&&one&&a.u===one.u&&one.q>0?a.q/one.q:null;
