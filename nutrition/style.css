@@ -563,6 +563,8 @@ body.stands .shopw>.often{flex:none}
   .overview .phead{min-height:40px;padding-top:2px}
   .overview .disc{width:32px;height:32px}
   .overview .water{padding-bottom:10px;gap:8px}
-  .nonut{display:flex;justify-content:space-between;gap:12px;padding:10px var(--pad)}
+  .nonut{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:10px var(--pad)}
+  .phead>.disc .ico{width:18px;height:18px}
+  .phead>.disc{width:34px;height:34px}
   [data-theme] #head{min-height:44px;padding-block:2px}
 }

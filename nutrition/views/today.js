@@ -180,7 +180,7 @@ function addSheet(d,m){
   const lotRow=(x,find)=>row({title:P.mark(x.lot.name,find),sub:x.lot.kind==='batch'?`Cooked, ${P.qty(x.q,'portion')} left, ${P.LOC[x.lot.loc].toLowerCase()}`:Food.lotLine(x),
     lead:x.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(x.lot)),onclick:()=>x.food&&x.lot.kind==='food'?Food.openFood(x.food,{...ctx,lotId:x.lot.id}):batchSheet(x,ctx)});
   const recipeRow=(r,find)=>{const left=batches.filter(x=>x.lot.recipeId===r.id).reduce((a,x)=>a+x.q,0),k=KN.recipePortion(P.st(),r).partial.kcal;
-    return row({title:P.mark(r.name,find),sub:left?`Recipe, ${P.qty(left,'portion')} cooked`:'Recipe, 1 portion',lead:P.deptDisc(Views.cook.mainDept(r)),fig:P.track()!=='none'?P.sfig('kcal',k):null,onclick:()=>recipeSheet(r,ctx)})};
+    return row({title:P.mark(r.name,find),sub:left?`Recipe, ${P.qty(left,'portion')} cooked`:'Recipe, 1 portion',lead:Views.cook.disc(r),fig:P.track()!=='none'?P.sfig('kcal',k):null,onclick:()=>recipeSheet(r,ctx)})};
   const group=(t,rows)=>rows.length?h('div',{class:'sect'},h('h3',null,t),h('div',{class:'rows'},rows)):null;
   const tabs={
     recent:()=>{const fav=Object.values(P.st().foods).filter(x=>x.fav).sort((a,b)=>a.name.localeCompare(b.name)),rec=Food.recent(12).filter(x=>!x.fav);

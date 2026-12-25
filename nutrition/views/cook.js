@@ -13,15 +13,27 @@ function stateWord(r){
   const n=short(r),u=r.missing.filter(m=>m.status==='unknown').length;
   return n?`${n} missing`:u?`${u} to check`:'all there';
 }
-// the picture of a recipe: its main department
-const mainDept=r=>{const l=r.ing.map(i=>P.deptOf(i));return ['Fish','Meat & sausage','Cans & jars','Pasta, rice & grains','Dairy & eggs','Fruit & vegetables'].find(d=>l.includes(d))||''};
+// Without a photo a recipe shows what it mainly is. Where no icon fits (poultry, yoghurt) a neutral bowl, never a wrong animal.
+const POULTRY=/chicken|h(u|ü)hn|hendl|\bpute|truthahn|turkey|\bente\b|\bduck\b|gefl(u|ü)gel|poultry/i;
+function mainIcon(r){
+  const l=r.ing.map(i=>[P.deptOf(i),i.n]),has=d=>l.some(x=>x[0]===d),named=re=>re.test(r.name)||l.some(x=>re.test(x[1]));
+  if(has('Fish'))return 'fish';
+  const meat=l.filter(x=>x[0]==='Meat & sausage');
+  if(meat.length)return meat.some(x=>!POULTRY.test(x[1]))&&!POULTRY.test(r.name)?'meat':'';
+  if(named(POULTRY))return '';
+  if(named(/pasta|nudel|spaghetti|penne|lasagne|gnocchi/i))return 'pasta';
+  if(named(/\beggs?\b|\beier?\b|omelett?e?/i))return 'dairy';
+  if(has('Pasta, rice & grains'))return 'pasta';
+  return has('Dairy & eggs')?'':has('Fruit & vegetables')?'fruit':has('Cans & jars')?'cans':'';
+}
+const recipeDisc=r=>{const k=mainIcon(r);return k?P.disc(k):P.disc('lunch','m')};
 function samples(){
   // only what is not here: a sample that was changed since stays as it is
   const have=P.st(),foods=Samples.foods().filter(f=>!have.foods[f.id]),list=Samples.recipes().filter(r=>!have.recipes[r.id]);
   run([...list.map(recipe=>({t:'recipe.save',recipe})),...foods.map(food=>({t:'food.save',food}))],{say:`${list.length} ${P.plural(list.length,'recipe')} added`});
 }
 // ---- pictures: kept apart from the recipe (pictures.js) ----
-const face=(r,alt)=>{const d=Pictures.get(r.id);return d?h('span',{class:'disc pic'},h('img',{src:d,alt,decoding:'async'})):P.deptDisc(mainDept(r))};
+const face=(r,alt)=>{const d=Pictures.get(r.id);return d?h('span',{class:'disc pic'},h('img',{src:d,alt,decoding:'async'})):recipeDisc(r)};
 const PICERR={unreadable:'This picture could not be read. Try another one, best a photo or a JPEG.',full:'The storage of this device is full, so the picture was not saved.',blocked:'This browser does not allow saving pictures.'};
 const picFail=e=>{if(!PICERR[e.code])console.error(e);App.toast(PICERR[e.code]||'That did not work. The picture was not saved.',{ms:7000})};
 // no `capture`: so the iPhone asks whether to take a photo or to choose one
@@ -35,7 +47,7 @@ async function setPic(id,data){
 }
 function picture(r){
   const d=Pictures.get(r.id);
-  return h('div',{class:'photo'},d?h('button',{type:'button',class:'whole','aria-label':'Show the whole picture',key:'pic-whole',onclick:()=>sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})})},h('img',{src:d,alt:'Picture of '+r.name})):P.deptDisc(mainDept(r)),
+  return h('div',{class:'photo'},d?h('button',{type:'button',class:'whole','aria-label':'Show the whole picture',key:'pic-whole',onclick:()=>sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})})},h('img',{src:d,alt:'Picture of '+r.name})):recipeDisc(r),
     h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',x=>setPic(r.id,x),'pic-set'),d&&btn('Remove picture',()=>setPic(r.id,null),'small',{key:'pic-del'})));
 }
 const time=r=>r.total?r.total>=60?`${Math.floor(r.total/60)} h${r.total%60?` ${r.total%60} min`:''}`:`${r.total} min`:null;
@@ -72,15 +84,18 @@ function detail(r,title,action){
   const sub=m=>m.status==='have'?`At home: ${P.qty(m.have.q,m.have.u)}`:m.status==='part'?`At home: ${P.qty(m.have.q,m.have.u)}, ${P.qty(m.short.q,m.short.u)} missing`:m.status==='none'?'Not at home':m.need?'At home, but counted in another unit, please check':'No amount given';
   const rated=KN.suggest(P.st(),today,{}).find(x=>x.recipe.id===r.id);
   const avoid=(P.prof().avoid||[]).length;
+  // in a wide window no large empty picture area: a small tile beside the title, the button among the others
+  const bare=App.wide()&&title&&!Pictures.get(r.id),none=App.wide()&&KN.NKEYS.every(k=>val[k].v===null);
   return [
-    panel(title&&{title,action},picture(r),P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
+    panel(title&&{title,action,lead:bare?recipeDisc(r):null},bare?null:picture(r),P.track()!=='none'&&!none&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
       h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
       avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
-      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
+      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),bare&&picInput('Take or choose a picture',x=>setPic(r.id,x),'pic-set'),
         btn(todo.length?`Put ${todo.length} missing ${P.plural(todo.length,'item')} on the shopping list`:lack.length?`Missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:todo.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:m.q,u:m.u,aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${todo.length} on the shopping list`}),'',{disabled:!todo.length})))),
     panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
       return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
-    P.track()!=='none'&&r.ing.length>0&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
+    P.track()!=='none'&&r.ing.length>0&&none&&panel(null,h('p',{class:'nonut'},h('b',null,'Values per portion'),h('span',{class:'soft'},'Not known yet. Add values to the ingredients under Edit.'))),
+    P.track()!=='none'&&r.ing.length>0&&!none&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
     r.steps.length>0&&panel({title:'Steps'},h('ol',{class:'pbody steps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
     r.note&&panel({title:'Note'},h('div',{class:'pbody'},h('p',null,r.note)))].filter(Boolean);
 }
@@ -92,7 +107,7 @@ function sideList(on,fresh){
   return side;
 }
 Views.cook={
-  samples,mainDept,
+  samples,disc:recipeDisc,
   render(id,mode){
     maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,30,45,60].includes(maxMin))maxMin=[20,30,45,60].find(m=>m>=maxMin)||0;
     if(id==='new'||mode==='edit')return editor(id);
@@ -149,7 +164,7 @@ function editor(id){
   const shot=h('div',{class:'photo'});
   function drawPic(){
     const d=draft.pic===undefined?Pictures.get(id):draft.pic,set=x=>{draft.pic=x;keep();drawPic()};
-    shot.replaceChildren(d?h('img',{src:d,alt:'Picture of the recipe'}):P.deptDisc(mainDept(r)),h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',set),d?btn('Remove picture',()=>set(null),'small'):''));
+    shot.replaceChildren(d?h('img',{src:d,alt:'Picture of the recipe'}):recipeDisc(r),h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',set),d?btn('Remove picture',()=>set(null),'small'):''));
   }
   drawPic();
   // for which meals Meal planning may take it; other tags stay as they are. Without one it is a lunch or dinner
