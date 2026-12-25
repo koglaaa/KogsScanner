@@ -111,7 +111,7 @@ function run(op,{say,undo=true,sheet:s}={}){
 // ---- router ----
 const NAV=[['today','Today'],['pantry','Pantry'],['scan','Scan'],['cook','Cook'],['shopping','Shopping'],['week','Week'],['more','More']];
 const Views={};
-let cur=null,curHash='',view=null;
+let cur=null,curHash='',view=null,listY=0;
 function parseHash(){
   const [name,...args]=loc.hash.slice(1).split('/').map(x=>{try{return decodeURIComponent(x)}catch{return x}});
   return Views[name]?[name,...args]:['today'];
@@ -132,10 +132,12 @@ function draw(keep){
   if(keep){scrollTo(0,y);if(k&&inMain)document.querySelector(`#shell [data-k="${CSS.escape(k)}"]`)?.focus({preventScroll:true})}
 }
 function route(){
-  const [name]=parseHash();
+  const [name,...rest]=parseHash();
   closeAll();
+  if(curHash==='#cook')listY=scrollY;
   if(view?.leave)view.leave(name);
-  cur=name;curHash=loc.hash;const other=!!view&&view!==Views[name];view=Views[name];nav();draw(false);scrollTo(0,0);
+  const back=curHash.startsWith('#cook/');cur=name;curHash=loc.hash;const other=!!view&&view!==Views[name];view=Views[name];nav();draw(false);
+  scrollTo(0,name==='cook'&&!rest.length&&back?listY:0); // back from a recipe: the list stands where it was
   // another page comes in softly where it stands; nothing moves
   if(other&&!matchMedia('(prefers-reduced-motion: reduce)').matches)$('main').animate?.([{opacity:.25},{opacity:1}],{duration:180,easing:'ease-out'});
   view.enter?.(...parseHash().slice(1));HOST?.at();

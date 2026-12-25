@@ -2,6 +2,7 @@
 (function(){'use strict';
 const {h,icon,sheet,run,toast,Views,go}=App;
 const {btn,txt,ib,row,panel,field,input}=P;
+let query=''; // of the saved foods
 const count=(n,one,many)=>`${n} ${P.plural(n,one,many)}`;
 const size=()=>{const s=P.st();return{foods:Object.keys(s.foods).length,entries:Object.keys(s.diary).length,lots:KN.stock(s,App.today()).length,recipes:Object.keys(s.recipes).length}};
 const last=()=>{const b=P.prof().backupAt;return b?`Last backup ${P.dnear(KN.ymd(b))}`:'No backup yet'};
@@ -28,13 +29,17 @@ Views.more={
     if(!p)return{title:'More',body:h('div',{class:'cols c12'},menu(matchMedia('(min-width:1000px)').matches&&'backup'),h('div',{class:'stack onlywide'},backup()))};
     return{title:p[0],head:[h('a',{class:'ib onlyphone',href:'#more','aria-label':'Back to More'},icon('left')),h('h1',null,p[0])],
       body:h('div',{class:'cols c12'},h('div',{class:'onlywide'},menu(page)),h('div',{class:'stack'},p[2]()))};
-  }};
+  },
+  leave(next){if(next!=='more')query=''}};
 
 function foods(){
   const own=Object.values(P.st().foods).sort((a,b)=>a.name.localeCompare(b.name));
   const src={product:'Product',own:'Own food',generic:'Basic food'};
-  return [h('div',{class:'btns'},btn('Enter a new food',()=>Food.openForm({}),'main')),
-    panel(null,own.length?own.map(f=>row({title:f.name,sub:[f.brand,src[f.kind],f.edited?'corrected':null].filter(Boolean).join(', '),fig:f.n.kcal!==null?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,onclick:()=>Food.openFood(f),key:'fd-'+f.id})):h('div',{class:'pbody'},h('p',{class:'soft'},'Products you confirm and foods you enter are kept here.')))];
+  const box=h('div'),q=input({type:'search',placeholder:'Search your saved foods','aria-label':'Search your saved foods',value:query,key:'q',oninput:()=>{query=q.value.trim();draw()}});
+  function draw(){const find=query?KN.matcher(query):null,hit=find?own.filter(f=>find.test(f.name,f.brand,f.de,f.code)):own;
+    box.replaceChildren(panel(null,!hit.length&&find?P.empty(`No saved food matches “${query}”.`,btn(`Enter “${query}” as a new food`,()=>Food.openForm({preset:query}),'main')):list(hit,find)))}
+  const list=(own,find)=>own.length?own.map(f=>row({title:P.mark(f.name,find),sub:[f.brand&&[P.mark(f.brand,find),', '],find&&f.de&&[P.mark(f.de,find),', '],[src[f.kind],f.edited?'corrected':null].filter(Boolean).join(', ')],fig:f.n.kcal!==null?P.fig(P.nval('kcal',f.n.kcal),'kcal/100 '+f.per):null,onclick:()=>Food.openFood(f),key:'fd-'+f.id})):h('div',{class:'pbody'},h('p',{class:'soft'},'Products you confirm and foods you enter are kept here.'));
+  draw();return [h('div',{class:'btns'},btn('Enter a new food',()=>Food.openForm({}),'main')),own.length>0&&P.search(q),box].filter(Boolean);
 }
 function values(){
   const t=P.prof().targets||{},err=h('p',{class:'bad',role:'alert'}),f={};
