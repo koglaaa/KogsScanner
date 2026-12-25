@@ -18,7 +18,7 @@ function connect(){
   const mine=cfg,alive=()=>{if(cfg!==mine)throw Object.assign(new Error('off'),{code:'off'})};
   client=Sync.create({url:mine.url,key:mine.key,app:'nutrition',fetch:talk,read:()=>Store.fresh(),write:s=>{alive();Store.merge(s)},
     pack:s=>KN.exportData(s,Date.now()),merge:(s,f)=>KN.mergeData(s,f).state,load:()=>mine.rev,save:rev=>{alive();mine.rev=rev;save()},
-    onStatus:s=>{if(cfg!==mine)return;if(s.state==='ok'){mine.at=s.at;save()}status=s;show();if(HOST)App.notice()}});
+    onStatus:s=>{if(cfg!==mine)return;if(s.state==='ok'){mine.at=s.at;save()}const was=late();status=s;show();if(HOST)App.notice();if(was!==late())App.refresh(null,true)}});
   // Pictures travel by themselves, in a tab of their own: they are large, and if they fail the food data still goes through.
   pics=Sync.create({url:mine.url,key:mine.key,app:'recipe-pictures',fetch:talk,read:()=>Pictures.state(),write:s=>{alive();Pictures.take(s.pictures,true).catch(()=>{})},
     merge:(s,f)=>Pictures.join(s,f?.state?.pictures),pack:s=>({app:'KogsNutrition',v:1,state:s}),
@@ -68,6 +68,9 @@ function holds(){
   const receipts=new Set(Object.values(s.buys).map(b=>b.rid).filter(Boolean)).size;
   return `In this copy of the app: ${n('lots','pantry item')}, ${receipts} ${P.plural(receipts,'receipt')}, ${n('shop','item on the list','items on the list')}, ${n('diary','diary entry','diary entries')}, ${n('recipes','recipe')}.`;
 }
+// Rounds have failed for a day or more, or never worked: that must be seen without opening the page Sync.
+const late=()=>!!cfg&&status?.state==='error'&&!(Date.now()-cfg.at<864e5);
+const lateText=()=>cfg.at?'Not synced since '+P.dweek(KN.ymd(cfg.at)):'Sync has not worked yet';
 // Safari, the Home Screen icon and the browser inside another app each keep their own data.
 const alone=()=>!cfg&&['lots','diary','buys','shop'].some(t=>Object.keys(Store.state[t]).length);
 const ALONE='This copy of the app is not connected to your other devices';
@@ -98,5 +101,5 @@ function page(){
     field('Web app address',url),field('Key',key,'both are in the tab “Key” of your sheet'),err,h('p',{class:'note'},'Kept in this copy of the app only. Enter both on every device, and on the iPhone once in Safari and once in the app on the Home Screen.'),
     h('div',{class:'btns'},h('button',{type:'submit',class:'btn main'},'Turn on sync'))));
 }
-window.Syncing={start,waiting,disconnect,line,page,on:()=>!!cfg,alone,ALONE,ALONE_WHY};
+window.Syncing={start,waiting,disconnect,line,page,on:()=>!!cfg,alone,late,lateText,ALONE,ALONE_WHY};
 })();

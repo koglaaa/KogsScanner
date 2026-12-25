@@ -33,15 +33,17 @@ function sumPanel(d,day){
 const GO={review:'#pantry/dates',portions:'#pantry',backup:'#more/backup',sync:'#more/sync',pantry:'#pantry',recipes:'#cook'};
 const LEAD={blocked:'stop',soon:'alert',portions:'pot',backup:'copy',copy:'copy',pantry:'pantry',rhythm:'cook'};
 const COPY='copy:alone'; // key under which the hint about a copy without sync is put aside
+const LATE='sync:late';
 const USE={blocked:'pantry',soon:'pantry',pantry:'pantry',portions:'cook',rhythm:'cook'};
 function hints(){
   const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   const off=P.st().hints[COPY];
   if(Syncing.alone()&&!(off?.until&&off.until>App.today()))list.unshift({kind:'copy',key:COPY,text:Syncing.ALONE,sub:Syncing.ALONE_WHY,action:'sync'});
+  if(Syncing.late()&&!(P.st().hints[LATE]?.until>App.today()))list.unshift({kind:'copy',key:LATE,text:Syncing.lateText(),sub:Syncing.line(),action:'sync'});
   if(!list.length)return null;
   return panel({title:'Needs attention'},list.map(x=>{
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');
-    return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)?2:7)},{say:'Hidden for a few days'}))})}));
+    return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)||x.key===LATE?2:7)},{say:'Hidden for a few days'}))})}));
 }
 Views.today={
   render(){
