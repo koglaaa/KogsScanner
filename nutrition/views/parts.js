@@ -30,7 +30,8 @@ function qty(q,u,serving){ // "150 g", "1.2 kg", "2 pieces"
   return n0(q,q<10?2:1)+' '+(UNIT[u]?UNIT[u][q===1?0:1]:u);
 }
 // Stock without a weight counts in pieces inside; what one of them is, a pack or a piece, was said, scanned or guessed.
-const isPack=l=>l.unit==='pc'&&(l.pack??Depts.unit(l.name)==='pack');
+// older stock carries no flag: several eggs counted there are eggs, not six cartons
+const isPack=l=>l.unit==='pc'&&(l.pack??(Depts.unit(l.name)==='pack'&&!/^(eggs?|eier)$/i.test(l.name.trim())));
 const guessed=l=>l.kind==='food'&&l.unit==='pc'&&(l.unitFrom?l.unitFrom==='guess':l.pack===undefined);
 const lotUnit=l=>isPack(l)?'pack':l.unit;
 const lotQty=(q,l,u=l.unit)=>qty(q,u===l.unit?lotUnit(l):u);

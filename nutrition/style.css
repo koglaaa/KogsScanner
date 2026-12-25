@@ -568,3 +568,8 @@ body.stands .shopw>.often{flex:none}
   .phead>.disc{width:34px;height:34px}
   [data-theme] #head{min-height:44px;padding-block:2px}
 }
+/* one place alone takes the whole width, its rows side by side */
+@media(min-width:1000px){
+  .whole .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(20rem,1fr))}
+  .whole .panel .rows>.row{border-top:1px solid var(--line)}
+}
