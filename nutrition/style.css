@@ -494,3 +494,46 @@ mark{background:none;color:inherit;font-weight:700}
 [data-theme=dark] .water .bar i{background:#6fbbe3}
 .water .btns{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .water .btn{padding-inline:6px;white-space:nowrap}
+/* ---- shopping in a wide window: a toolbar that stays, the list below it in columns by department ---- */
+.shopbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.shopbar form{flex:1 1 18rem}
+.shopbar .counts{min-width:11rem}
+.often{display:flex;align-items:center;gap:10px;font-size:.8125rem}
+.often b{flex:none;font-weight:500;color:var(--soft)}
+.often .chips{flex:1;flex-wrap:nowrap;overflow-x:auto;padding:2px}
+.scols{columns:16.5rem;column-gap:28px}
+.sgroup{padding-bottom:14px;break-inside:avoid}.sgroup.long{break-inside:auto}
+.sgroup h2,.sbought h2{display:flex;align-items:center;gap:8px;font-size:.875rem;min-height:32px;break-after:avoid}
+.sgroup h2 small,.sbought h2 small{font-size:.8125rem;font-weight:400;color:var(--soft)}
+.sgroup h2 .disc{width:26px;height:26px}
+.sgroup h2 .disc .ico{width:14px;height:14px}
+.sgroup.today h2{color:var(--green-ink)}
+.sgroup.today h2>.ico{width:18px;height:18px;margin:0 4px}
+.scols .row{break-inside:avoid;margin:0;min-height:40px;border-top:1px solid var(--line)}
+.scols .row .tick{margin-left:0;width:34px;justify-content:flex-start;padding-left:4px}
+.scols .row .tick input{width:20px;height:20px}
+.scols .row>:is(.tap,.still){margin-left:0;padding:5px 8px}
+.scols .row>.still{padding-left:4px}
+.sbought{margin-top:8px}
+.sbhead{display:flex;align-items:center;justify-content:space-between}
+.sempty{padding:12px 0}
+body.stands .shopw>.often{flex:none}
+/* ---- controls inside Morrow in a wide window: as high and as round as Morrow's own; pills only where one of several is chosen ---- */
+@media(min-width:1000px){
+  :root[data-theme]{--r:14px;--gap:14px}
+  [data-theme] :is(.btn,.btn.small){min-height:36px;padding:4px 14px;border-radius:8px;font-size:.875rem}
+  [data-theme] .txt{min-height:36px;border-radius:8px}
+  [data-theme] .ib{width:36px;min-height:36px;border-radius:8px}
+  [data-theme] .row .ib{width:44px}
+  [data-theme] :is(.in,.searchbar>.in){min-height:36px;padding-block:4px;border-radius:8px}
+  [data-theme] .searchbar>.in{padding-left:42px}
+  [data-theme] textarea.in{min-height:96px}
+  [data-theme] .amount .in,[data-theme] .amount .choice span{min-height:40px}
+  [data-theme] .amount .in{font-size:1.25rem}
+  [data-theme] .choice span{min-height:36px}
+  [data-theme] .choice.tabs span{min-height:30px}
+  [data-theme] .checkline{min-height:36px}
+  [data-theme] .chip{padding-block:2px}
+  [data-theme] :is(.sheet){border-radius:14px}
+  [data-theme] .shopbar .btn.main[aria-label=Add]{width:44px;padding:0}
+}
