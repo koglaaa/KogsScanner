@@ -35,8 +35,21 @@ const LEAD={blocked:'stop',soon:'alert',portions:'pot',backup:'copy',copy:'copy'
 const COPY='copy:alone'; // key under which the hint about a copy without sync is put aside
 const LATE='sync:late';
 const USE={blocked:'pantry',soon:'pantry',pantry:'pantry',portions:'cook',rhythm:'cook'};
+// what should be eaten next, with its date; the same rule and the same "hide" as the hint of the core
+const MOST=4;
+function soon(d){
+  const use=P.prof().uses,off=P.st().hints.soon?.until,all=KN.stock(P.st(),App.today()).filter(s=>s.state==='soon'||s.state==='check');
+  if(d!==App.today()||!all.length||Array.isArray(use)&&!use.includes('pantry')||off&&App.today()<off)return null;
+  return panel({title:'Use up soon',action:[all.length>MOST&&h('a',{class:'txt',href:'#pantry/dates',key:'soon-all'},`Show all ${all.length}`),ib('close','Hide “Use up soon” for two days',()=>run({t:'hint.dismiss',key:'soon',until:KN.addDays(App.today(),2)},{say:'Hidden for two days'}),{key:'soon-x'})]},
+    all.slice(0,MOST).map(s=>row({title:s.lot.name,sub:P.status(s),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>Pantry.open(s.lot.id),key:'soon-'+s.lot.id})));
+}
+// planned is not eaten: it comes from Meal planning of Morrow and goes nowhere from here
+function planned(d){
+  const list=(window.HOST?.plan||[]).filter(x=>x.d===d);if(!list.length)return null;
+  return panel({title:d===App.today()?'Planned for today':'Planned for '+P.dweek(d)},list.map(x=>row({title:x.name,sub:P.MEAL[x.meal]||null,lead:P.disc(P.MEAL[x.meal]?x.meal:'lunch','m'),href:P.st().recipes[x.recipeId]?'#cook/'+encodeURIComponent(x.recipeId):null})));
+}
 function hints(){
-  const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
+  const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>x.kind!=='soon').filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   const off=P.st().hints[COPY];
   if(Syncing.alone()&&!(off?.until&&off.until>App.today()))list.unshift({kind:'copy',key:COPY,text:Syncing.ALONE,sub:Syncing.ALONE_WHY,action:'sync'});
   if(Syncing.late()&&!(P.st().hints[LATE]?.until>App.today()))list.unshift({kind:'copy',key:LATE,text:Syncing.lateText(),sub:Syncing.line(),action:'sync'});
@@ -53,7 +66,7 @@ Views.today={
       return panel({title:P.MEAL[m],lead:P.disc(m,'m'),fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
         list.map(e=>row({title:e.name,sub:e.q?P.qty(e.q,e.u,!!e.foodId):e.note||'Quick entry',fig:P.track()==='none'?null:e.n.kcal===null?P.fig('–','kcal'):P.fig(P.nval('kcal',e.n.kcal),'kcal'),onclick:()=>entrySheet(e.id),key:'e-'+e.id})));
     });
-    return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},meals),h('div',{class:'stack sumcol'},sumPanel(d,day),hints()))};
+    return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},meals),h('div',{class:'stack sumcol'},sumPanel(d,day),planned(d),soon(d),hints()))};
   }};
 
 // ---- add something to a meal ----

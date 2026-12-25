@@ -43,6 +43,7 @@ Views.pantry={
 
 // ---- one item ----
 const find=id=>KN.stock(P.st(),App.today()).find(s=>s.lot.id===id);
+window.Pantry={open:id=>lotSheet(id)};
 function units(s){const l=s.lot,f=s.food;return [[l.unit,P.isPack(l)?'pack':({pc:'piece',portion:'portion'})[l.unit]||l.unit],...(f&&l.kind==='food'?P.unitsFor(f).filter(u=>u[0]!==l.unit&&u[0]!==P.lotUnit(l)&&Food.conv(f,1,u[0],l.unit)!==null):[])]}
 function lotSheet(id){
   let s=find(id);if(!s)return;

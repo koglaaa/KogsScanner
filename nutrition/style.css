@@ -283,7 +283,8 @@ input::-webkit-date-and-time-value{text-align:left}
 }
 @media print{#nav,.gear,#toast{display:none}}
 .finder .rows{margin:0 calc(var(--pad)*-1)}
-@media(max-width:999.9px){.sumcol{order:-1}}
+/* on the phone: the day, its meals, then what needs a look */
+@media(max-width:999.9px){.sumcol{display:contents}.hero{order:-1}}
 .metal{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
 .btn.small{min-height:44px;padding:6px 14px}
 .inset{padding:0 var(--pad)}

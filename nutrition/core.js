@@ -1180,7 +1180,11 @@ function shopText(state, deptOf = i => i.aisle, order = (a, b) => a.localeCompar
 
 const dayNumber = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d) / 864e5; };
 const daysSince = (ms, today) => dayNumber(today) - dayNumber(ymd(ms));
-const names = list => [...new Set(list.map(s => s.lot.name))].join(', ');
+// three names at most: a long list hides what the hint is about
+const names = list => {
+  const all = [...new Set(list.map(s => s.lot.name))];
+  return all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '');
+};
 
 // Uses profile.cookPerWeek (the user's own number) and profile.backupAt (ms of the last export).
 function hints(state, today) {
