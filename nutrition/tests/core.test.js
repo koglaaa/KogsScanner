@@ -530,3 +530,15 @@ test('a pack and pieces of the same thing join only when the pack size is known'
   step(b, 'shop.add', { items: [{ name: 'Bio-Eier', foodId: f, q: 6, u: 'pc' }, { name: 'Bio-Eier', foodId: f, q: 1, u: 'pack' }] });
   assert.deepEqual(list(), ['6 pc', '1 pack', '16 pc']);
 });
+
+test('saving a backup on one device does not undo answers given on another', () => {
+  const a = box(), b = box();
+  step(a, 'profile.save', { profile: { household: 2 } }, NOW);
+  b.s = JOIN(b.s, a.s);
+  step(a, 'profile.save', { profile: { targets: { protein: 140 } } }, NOW + 1e3);
+  step(b, 'profile.save', { profile: { backupAt: NOW + 2e3 } }, NOW + 2e3);
+  const ab = JOIN(a.s, b.s), ba = JOIN(b.s, a.s);
+  assert.deepEqual([ab.profile.targets, ab.profile.backupAt, ab.profile.household], [{ protein: 140 }, NOW + 2e3, 2]);
+  assert.deepEqual(ab.profile, ba.profile);
+  assert.equal(JOIN(ab, ba), ab);
+});

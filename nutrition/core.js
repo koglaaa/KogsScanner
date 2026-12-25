@@ -906,7 +906,9 @@ const OPS = {
   'profile.save'(tx, { profile }) {
     if (!isObj(profile)) fail('bad_input', 'A profile is needed.');
     const old = tx.state.profile;
-    const next = { ...old, ...profile, up: tx.now };
+    // the time of a backup is no answer: it must not make old answers look newer than those of another device
+    const answers = Object.keys(profile).some(k => k !== 'backupAt');
+    const next = { ...old, ...profile, ...(answers && { up: tx.now }) };
     if (profile.targets) {
       // only typed targets exist: null removes one
       next.targets = { ...old.targets, ...profile.targets };
@@ -1282,7 +1284,11 @@ function mergeData(state, file) {
   for (const lotId of touched) if (has(state.lots, lotId) && merged.lots[lotId] === state.lots[lotId]) counts.changed++;
 
   const newProfile = (other.profile.up || 0) > (state.profile.up || 0);
-  if (newProfile) { merged.profile = other.profile; counts.changed++; }
+  const backupAt = Math.max(other.profile.backupAt || 0, state.profile.backupAt || 0);
+  if (newProfile || backupAt > (state.profile.backupAt || 0)) {
+    merged.profile = { ...(newProfile ? other : state).profile, ...(backupAt && { backupAt }) };
+    counts.changed++;
+  }
 
   const moved = Object.keys(merged.moves).length !== Object.keys(state.moves).length;
   const buried = Object.entries(merged.tomb).some(([id, ms]) => state.tomb[id] !== ms);
