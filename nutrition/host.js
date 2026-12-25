@@ -41,7 +41,7 @@ document.addEventListener('click',e=>{
   const h=a.getAttribute('href');if(h[0]==='#')App.go(h);
 });
 // Morrow's own shortcut keeps working while the cursor is in here
-document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();send({op:'search'})}});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='f'){e.preventDefault();send({op:'search'})}});
 // a file of Morrow, run as a script: the barcode and the PDF reader are large and only loaded when needed
 const run=(text,module)=>new Promise((yes,no)=>{const s=document.createElement('script');if(module)s.type='module';s.textContent=text;
   if(module){const k='ran'+(++n);window[k]=()=>{delete window[k];yes()};s.textContent+=`\n;window.${k}();`}
