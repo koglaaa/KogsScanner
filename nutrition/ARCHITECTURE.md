@@ -132,5 +132,14 @@ The groundwork for getting better with every purchase. One record per printed na
 - A deleted recipe keeps its picture until the next start (`tidy`), so that Undo brings both back.
 - The picture area has the same height with and without a picture, so nothing moves.
 
+## Review of 25.12.2026
+- `receipt.add` gives the rows of a receipt ids made of `rid` and the printed name, so the same receipt entered on two devices is joined by the merge. For such a move with two contents the later one counts. `again:true`, and a receipt that was undone or deleted here before, get ids of their own.
+- A saved record may refer to a food that was deleted (here or elsewhere). `knownFood` then gives null: the operation works, and the values stay unknown.
+- `week` leaves out moves that were undone (`undo:<move>:<time>`).
+- `profile.save` with only `backupAt` leaves `profile.up` as it is; a merge keeps the later `backupAt` and the later answers.
+- `KN.matcher(query)` → `{words, test(...texts), ranges(text)}` is the one search for all lists; `P.mark(text, find)` marks what it found.
+- Inside Morrow: `window.MORROW.plan`, or later `{say:'plan', plan}`, is a list `[{d, meal, name, recipeId?}]`. The Overview shows it as "Planned for today", only when there is something. It is shown, never logged.
+- `Syncing.late()`: rounds have failed for a day, or never worked. The Overview then says so.
+
 ## Logo
 `logo.webp`, `logo-dark.webp` and the icons are made smaller from the supplied Morrow Table files (logo library v3.0). Never redraw them; a new version replaces the files.

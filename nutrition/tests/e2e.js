@@ -139,7 +139,7 @@ const server=http.createServer((q,r)=>{
     await step('recipe, cook, portions stored and eaten',async()=>{
       await go('#cook/new');await page.getByLabel('Name').fill('Haferbrei mit Milch');await page.getByLabel('Total time').fill('15');
       await b('Search foods').click();await top().getByRole('button',{name:/Haferflocken/}).click();await page.getByLabel(/^Amount of Clever/).fill('200');
-      await b('Search foods').click();await top().getByLabel('Search for a food').fill('vollmilch');await top().getByRole('button',{name:/Vollmilch/}).click();await page.getByLabel(/^Amount of Ja/).fill('1200');
+      await b('Search foods').click();await top().getByLabel('Search for a food').fill('vollmilch');await top().getByRole('button',{name:/Bio Vollmilch/}).click();await page.getByLabel(/^Amount of Ja/).fill('1200');
       await b('Type a name').click();await page.getByLabel('Ingredient 3',{exact:true}).fill('Salz');
       await page.getByLabel(/^Steps/).fill('Milch aufkochen.\nFlocken einrühren und 5 min köcheln lassen.\nVom Herd nehmen, 1 min ziehen lassen.');await shot('recipe-edit');
       await b('Save recipe').click();await page.getByText('200 ml missing').waitFor();await shot('recipe');
@@ -418,6 +418,54 @@ const server=http.createServer((q,r)=>{
       await ctx.setOffline(true);await page.goto(URL0+'#shopping');await page.reload();await page.getByText('Honig',{exact:true}).waitFor();
       await typeCode('9002490100070');await page.getByText('There is no connection').waitFor();await page.keyboard.press('Escape');await ctx.setOffline(false);
       assert.ok(!(await page.evaluate(async()=>{const o=[];for(const k of await caches.keys())for(const r of await(await caches.open(k)).keys())o.push(r.url);return o})).some(u=>u.includes('openfoodfacts')));
+    });
+    await step('review 25.12.: search, list, samples, storage full, late sync, a deleted food',async()=>{
+      const c2=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',timezoneId:'Europe/Vienna',serviceWorkers:'block'}),p=await c2.newPage();p.setDefaultTimeout(8000);
+      p.on('pageerror',e=>errors.push('page: '+e.message));await c2.route(/script\.google\.com/,r=>r.abort());
+      const st=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('kogsnutrition-v1'))),open=h=>p.evaluate(h=>App.go(h),h),bt=n=>p.getByRole('button',{name:n,exact:true}),said=t=>p.locator('#toast').getByText(t).waitFor();
+      await p.goto(URL0+'#today');
+      await p.evaluate(()=>{const f=(id,name)=>({t:'food.save',food:{id,name,per:'g',n:{kcal:100},pack:{q:500,u:'g'}}}),d=App.today();
+        App.run([{t:'profile.save',profile:{setup:'skip'}},f('a','Bergkäse würzig'),f('b','Süßkartoffel'),{t:'lot.add',foodId:'a',q:1,u:'pack',loc:'fridge',date:{kind:'use_by',d:KN.addDays(d,1)}},{t:'lot.add',foodId:'b',q:1,u:'pack',loc:'pantry'},
+          {t:'recipe.save',recipe:{id:'r',name:'Eintopf',serves:2,ing:[{n:'Kürbis',q:300,u:'g'},{n:'Reis',q:100,u:'g',foodId:'b'}],steps:['Kochen.']}}])});
+      await p.getByRole('heading',{name:'Use up soon'}).waitFor();assert.ok(await p.evaluate(()=>document.querySelector('.mealcol').getBoundingClientRect().top<[...document.querySelectorAll('.sumcol>.panel')].find(x=>x.getClientRects().length).getBoundingClientRect().top));
+      // pantry
+      await open('#pantry');const q=p.getByLabel('Search the pantry');
+      await q.fill('wuerzig kaese');assert.deepEqual(await p.locator('#main mark').allTextContents(),['käse','würzig']);
+      await p.getByRole('radio',{name:'Cupboard'}).click();await bt('Show 1 in the whole pantry').click();assert.equal(await p.locator('#main mark').count(),2);
+      await q.fill('Zimt');await bt('Put “Zimt” on the shopping list').click();await said('Zimt is on the shopping list');
+      // recipes: found by an ingredient, and the list keeps its place
+      await open('#cook');await p.getByLabel('Search recipes and ingredients').fill('kuerbis');assert.deepEqual(await p.locator('.card mark').allTextContents(),['Kürbis']);
+      await p.getByLabel('Search recipes and ingredients').fill('nix');await bt('Clear the search').click();await p.locator('.card').first().waitFor();
+      await p.evaluate(()=>App.Views.cook.samples());await p.evaluate(()=>scrollTo(0,300));await p.evaluate(()=>document.querySelector('.card').click());await p.getByRole('link',{name:'Back to the recipes'}).click();
+      await p.waitForFunction(()=>Math.abs(scrollY-300)<2);
+      // a changed sample stays, and a second tap adds nothing twice
+      await p.evaluate(()=>{const r=Object.values(Store.state.recipes).filter(r=>r.id!=='r');App.run([{t:'recipe.save',recipe:{...r[0],name:'Mine'}},{t:'recipe.del',recipeId:r[1].id}]);App.Views.cook.samples()});await said('1 recipe added');
+      assert.ok(Object.values((await st()).recipes).some(r=>r.name==='Mine'));
+      await open('#cook/r');await bt('Put 1 missing item on the shopping list').click();assert.ok(await bt('Missing item on the shopping list').isDisabled());
+      await bt('More: portions').click();await bt('Put 1 missing item on the shopping list').click();assert.equal(Object.values((await st()).shop).find(i=>i.name==='Kürbis').q,450);
+      // quick add
+      await open('#shopping');const add=async t=>{await p.getByLabel('Add to the list').fill(t);await p.keyboard.press('Enter')};
+      await add('3,5% Milch');await add('2 Packs Reis');await add('5-Korn-Brot');const have=Object.values((await st()).shop).map(i=>[i.name,i.q,i.u].join('|'));
+      for(const x of ['3,5% Milch||','Reis|2|pack','5-Korn-Brot||'])assert.ok(have.includes(x),x+' in '+have);
+      // storage full: said, nothing half saved, and what was typed is still there
+      const before=await p.evaluate(()=>{Storage.prototype.setItem=()=>{throw new DOMException('','QuotaExceededError')};return localStorage.getItem('kogsnutrition-v1')});
+      await add('Tofu');await said('The storage of this browser is full');assert.equal(await p.getByLabel('Add to the list').inputValue(),'Tofu');assert.equal(await p.evaluate(()=>localStorage.getItem('kogsnutrition-v1')),before);
+      // the food of an ingredient is gone: the meal can still be saved
+      await p.goto(URL0+'?2#today');await p.evaluate(()=>{const l=Object.values(Store.state.lots).find(l=>l.foodId==='b');App.run([{t:'lot.set',lotId:l.id,q:0},{t:'food.del',foodId:'b'}])});
+      await open('#cook/r/go');await bt('Next step').click();await bt('Finish cooking').click();await bt('Save this meal').click();await said('Cooked');
+      // sync that has not worked for days is said on the first page
+      await p.evaluate(()=>localStorage.setItem('kogsnutrition-sync',JSON.stringify({url:'https://script.google.com/macros/s/abc/exec',key:'k'.repeat(40),rev:3,at:Date.now()-5*864e5})));
+      await p.goto(URL0+'?3#today');await p.getByText('Not synced since').waitFor();await c2.close();
+    });
+    await step('inside Morrow: heading, plan of the day, no sideways scrolling',async()=>{
+      const c3=await browser.newContext({viewport:{width:1120,height:780},reducedMotion:'reduce',serviceWorkers:'block'}),p=await c3.newPage();
+      await c3.route('**/nutrition/?hosted',async r=>{const x=await r.fetch();r.fulfill({response:x,body:(await x.text()).replace('<script src="','<script src="morrow-test.js"></script><script src="host.js"></script><script src="')})});
+      await c3.route('**/morrow-test.js',r=>r.fulfill({contentType:'text/javascript',body:`window.MORROW={store:{},hash:'#today',tabs:true,plan:[{d:new Date().toLocaleDateString('sv'),meal:'dinner',name:'<b>Risotto</b>'},{d:'2020-01-01',meal:'lunch',name:'Old'},7]}`}));
+      await p.goto(URL0+'?hosted');await p.getByRole('heading',{name:'Planned for today'}).waitFor();await p.getByText('<b>Risotto</b>').waitFor();assert.equal(await p.getByText('Old',{exact:true}).count(),0);
+      assert.ok(await p.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)<=24));
+      await p.evaluate(()=>{App.run([{t:'food.save',food:{id:'a',name:'Milch',per:'g',n:{}}},{t:'food.save',food:{id:'b',name:'Brot',per:'g',n:{}}},{t:'lot.add',foodId:'a',q:1,u:'pack',loc:'fridge'},{t:'lot.add',foodId:'b',q:1,u:'pack',loc:'pantry'}])});
+      for(const x of ['today','pantry','cook','shopping','week','more']){await p.evaluate(h=>App.go(h),'#'+x);const [a,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(a<=w,x+' '+a)}
+      await p.evaluate(()=>App.go('#today'));await p.getByText('Kept in Morrow on this device only').waitFor();await c3.close();
     });
     await step('no sideways scrolling at 320 px, 390 px and on a laptop',async()=>{
       const id=Object.keys((await state()).recipes)[0];
