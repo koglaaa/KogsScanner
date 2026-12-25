@@ -53,7 +53,12 @@ function listPanels(on){
 const MARK={have:['check','At home'],part:['minus','Not enough'],none:['close','Missing'],unknown:['minus','Not clear']};
 function detail(r,title){
   const n=portions[r.id]??r.serves,today=App.today(),miss=KN.missing(P.st(),r,n,today),val=KN.recipeN(P.st(),r).perPortion;
-  const lack=miss.filter(m=>m.short||m.status==='none');
+  // what an earlier tap already put on the list for this recipe is not added a second time
+  const mine=Object.values(P.st().shop).filter(i=>!i.bought&&i.need.includes(r.name)),lack=miss.filter(m=>m.short||m.status==='none').map(m=>{
+    const want=m.short||m.need,food=P.food(m.ing.foodId),on=mine.filter(i=>m.ing.foodId&&i.foodId?i.foodId===m.ing.foodId:KN.normName(i.name)===KN.normName(m.ing.n));
+    if(!on.length)return{ing:m.ing,q:want?.q??null,u:want?.u||'pc'};
+    const sum=want?on.map(i=>i.q==null?null:Food.conv(food,i.q,i.u,want.u)):[null];
+    return{ing:m.ing,u:want?.u||'pc',q:sum.includes(null)?0:Math.max(0,+(want.q-sum.reduce((a,b)=>a+b,0)).toFixed(3))}}),todo=lack.filter(m=>m.q!==0);
   const sp=stepper({value:n,label:'portions',onchange:v=>{portions[r.id]=v;App.redraw()}});
   sp.el.querySelectorAll('button').forEach((b,i)=>b.dataset.k='pn'+i);
   const sub=m=>m.status==='have'?`At home: ${P.qty(m.have.q,m.have.u)}`:m.status==='part'?`At home: ${P.qty(m.have.q,m.have.u)}, ${P.qty(m.short.q,m.short.u)} missing`:m.status==='none'?'Not at home':m.need?'At home, but counted in another unit, please check':'No amount given';
@@ -64,7 +69,7 @@ function detail(r,title){
       h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
       avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
       h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
-        btn(lack.length?`Put ${lack.length} missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:lack.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:(m.short||m.need)?.q??null,u:(m.short||m.need)?.u||'pc',aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${lack.length} on the shopping list`}),'',{disabled:!lack.length})))),
+        btn(todo.length?`Put ${todo.length} missing ${P.plural(todo.length,'item')} on the shopping list`:lack.length?`Missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:todo.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:m.q,u:m.u,aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${todo.length} on the shopping list`}),'',{disabled:!todo.length})))),
     panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
       return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
     P.track()!=='none'&&r.ing.length>0&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
