@@ -12,7 +12,7 @@ const readerLink=()=>{try{return cleanLink(localStorage.getItem(LINK)||'')}catch
 function setReaderLink(v){try{if(v)localStorage.setItem(LINK,v);else localStorage.removeItem(LINK);return true}catch{return false}}
 
 // ---- one file or text at a time ----
-let queue=[],total=0,done=0,busy=false,said=[],cur=null,typed='',turn=0;
+let queue=[],total=0,done=0,busy=false,said=[],cur=null,typed='';
 // cur: {p (as parsed), rid, rows, store, d, lines (unreadable), again}
 const MAX=20*1024*1024;
 let lib=null;
@@ -47,14 +47,16 @@ function take(text){
 // "group" is where a row stood when the list was built, so ticking never moves it
 const mk=r=>({...r,q:r.amount?.q??r.count??1,u:r.amount?.u||'pc',date:{kind:'unknown',d:null},group:r.stock?r.loc:'no'});
 async function next(){
-  if(busy)return;busy=true;cur=null;const me=++turn;show();
+  if(busy)return;busy=true;cur=null;show();
   while(queue.length&&!cur){
     const x=queue.shift();done++;
-    try{const text=x.file?await pdfText(x.file):x.text;if(me!==turn)return;take(text)}
-    catch(e){if(me!==turn)return;if(!e.say)console.error(e);said.push((x.file&&total>1?x.file.name+': ':'')+(e.say||'This could not be read.'))}
+    try{take(x.file?await pdfText(x.file):x.text)}
+    catch(e){if(!e.say)console.error(e);said.push((x.file&&total>1?x.file.name+': ':'')+(e.say||'This could not be read.'))}
   }
   busy=false;if(!cur)total=done=0;
   if(App.loc.hash.startsWith('#receipt')){show();scrollTo(0,0)}
+  // read while another page was open: it waits, and says so
+  else{App.refresh(null,true);if(cur)toast('The receipt is read and waits for your check.',{open:['Check it','#receipt']});else if(said.length)toast(said[0])}
 }
 const show=()=>{if(App.loc.hash.startsWith('#receipt')){App.redraw();document.querySelector(cur?'.review':'.ways')?.focus?.({preventScroll:true})}};
 function read(list){if(busy||!list.length)return;said=[];queue=list;total=list.length;done=0;next()}
@@ -242,7 +244,8 @@ Views.receipt={
     document.addEventListener('dragover',over);document.addEventListener('drop',drop);
   },
   update(){if(cur&&cur.rid&&!cur.again)cur.again=KN.hasReceipt(P.st(),cur.rid);App.redraw()},
-  leave(){document.removeEventListener('dragover',over);document.removeEventListener('drop',drop);said=[];if(busy){turn++;busy=false;queue=[];total=done=0}}
+  // reading goes on when the page is left; a receipt that was not saved yet waits here (until the app is closed)
+    leave(){document.removeEventListener('dragover',over);document.removeEventListener('drop',drop);said=[]}
 };
-window.ReceiptUI={readerLink,setReaderLink,cleanLink};
+window.ReceiptUI={readerLink,setReaderLink,cleanLink,waiting:()=>!!cur};
 })();

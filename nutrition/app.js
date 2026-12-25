@@ -81,13 +81,13 @@ const closeAll=()=>{for(const s of [...stack].reverse())s.close()};
 
 // ---- toast ----
 let toastTimer=0;
-function toast(text,{undo,ms}={}){
+function toast(text,{undo,open,ms}={}){
   clearTimeout(toastTimer);
   const t=h('div',{class:'toast'},h('p',null,text),undo&&h('button',{type:'button',onclick:()=>{
     if(typeof undo==='function')undo();else if(Store.undo())toast('Undone');else toast('Something changed since, so this can no longer be undone');
-  }},'Undo'));
+  }},'Undo'),open&&h('button',{type:'button',onclick:()=>{$('toast').replaceChildren();go(open[1])}},open[0]));
   $('toast').replaceChildren(t);
-  toastTimer=setTimeout(()=>$('toast').replaceChildren(),ms||(undo?7000:4000));
+  toastTimer=setTimeout(()=>$('toast').replaceChildren(),ms||(undo||open?7000:4000));
 }
 
 // ---- operations ----

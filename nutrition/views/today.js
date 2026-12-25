@@ -151,8 +151,9 @@ function hints(){
   const off=P.st().hints[COPY];
   if(Syncing.alone()&&!(off?.until&&off.until>App.today()))list.unshift({kind:'copy',key:COPY,text:Syncing.ALONE,sub:Syncing.ALONE_WHY,action:'sync'});
   if(Syncing.late()&&!(P.st().hints[LATE]?.until>App.today()))list.unshift({kind:'copy',key:LATE,text:Syncing.lateText(),sub:Syncing.line(),action:'sync'});
-  if(!list.length)return null;
-  return panel({title:'Needs attention'},list.map(x=>{
+  const receipt=window.ReceiptUI?.waiting()&&row({title:'A receipt is waiting for your check',lead:icon('receipt'),href:'#receipt',key:'receipt-wait'});
+  if(!list.length&&!receipt)return null;
+  return panel({title:'Needs attention'},receipt,list.map(x=>{
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');
     return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)||x.key===LATE?2:7)},{say:'Hidden for a few days'}))})}));
 }

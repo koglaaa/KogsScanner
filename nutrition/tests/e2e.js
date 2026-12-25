@@ -457,6 +457,15 @@ const server=http.createServer((q,r)=>{
       await p.evaluate(()=>localStorage.setItem('kogsnutrition-sync',JSON.stringify({url:'https://script.google.com/macros/s/abc/exec',key:'k'.repeat(40),rev:3,at:Date.now()-5*864e5})));
       await p.goto(URL0+'?3#today');await p.getByText('Not synced since').waitFor();await c2.close();
     });
+    await step('a receipt goes on being read when its page is left, and waits to be checked',async()=>{
+      const c2=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),p=await c2.newPage();
+      let letGo;const held=new Promise(ok=>letGo=ok);
+      await c2.route('**/pdfjs/pdf.min.mjs',async r=>{await held;r.continue()});
+      await p.goto(URL0+'#receipt');await p.locator('.ways input[type=file]').setInputFiles({name:'a.pdf',mimeType:'application/pdf',buffer:first});await p.getByText('Reading…').waitFor();
+      await p.evaluate(()=>App.go('#today'));letGo();await p.getByText('A receipt is waiting for your check').waitFor({timeout:20000});
+      await p.getByRole('button',{name:'Check it'}).click();await p.getByRole('heading',{name:'Check the receipt'}).waitFor();
+      await p.evaluate(()=>App.go('#pantry'));await p.evaluate(()=>App.go('#receipt'));await p.getByRole('heading',{name:'Check the receipt'}).waitFor();await c2.close();
+    });
     await step('inside Morrow: heading, plan of the day, no sideways scrolling',async()=>{
       const c3=await browser.newContext({viewport:{width:1120,height:780},reducedMotion:'reduce',serviceWorkers:'block'}),p=await c3.newPage();
       await c3.route('**/nutrition/?hosted',async r=>{const x=await r.fetch();r.fulfill({response:x,body:(await x.text()).replace('<script src="','<script src="morrow-test.js"></script><script src="host.js"></script><script src="')})});
