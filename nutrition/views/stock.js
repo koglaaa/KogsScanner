@@ -26,7 +26,7 @@ function rowOf(s,find){
   return h('div',{class:'srow'+(sel===s.lot.id?' on':''),role:'row'},
     h('button',{type:'button',class:'sname',key:'s-'+s.lot.id,'aria-pressed':String(sel===s.lot.id),onclick:()=>pick(s.lot.id)},face(s),h('span',null,h('b',null,P.mark(s.lot.name,find)),find&&!find.test(s.lot.name)&&h('small',null,[s.food?.brand,s.food?.de].filter(Boolean).map((t,i)=>[i?', ':'',P.mark(t,find)])))),
     h('span',{class:'sq'},ib('minus',`Less ${s.lot.name}`,()=>change(s,-1),{key:'m-'+s.lot.id}),h('b',null,P.lotQty(s.q,s.lot)),ib('plus',`More ${s.lot.name}`,()=>change(s,1),{key:'p-'+s.lot.id})),
-    h('span',{class:'sd'},['blocked','check'].includes(s.state)?h('span',{class:'dt '+(s.state==='check'?'check':'bad')},P.dshort(s.lot.date.d)):P.until(s)),h('span',{class:'sl'},P.LOC[s.lot.loc]),h('span',{class:'ss'},word&&h('em',{class:cls},word)));
+    h('span',{class:'sd'},['blocked','check'].includes(s.state)?h('span',{class:'dt '+(s.state==='check'?'check':'bad')},P.dshort(s.lot.date.d)):P.eaten(s.lot)||s.lot.date.d?P.until(s):null),h('span',{class:'sl'},P.LOC[s.lot.loc]),h('span',{class:'ss'},word&&h('em',{class:cls},word)));
 }
 let listEl=null,ctx=null;
 const redrawCtx=()=>{ctx.replaceChildren(...context());const p=ctx.querySelector('[data-pane]');if(p)p.scrollTop=0};
@@ -45,22 +45,22 @@ function rows(){
 }
 
 // ---- beside the list ----
-const uses=s=>s.batch||s.state==='blocked'?[]:KN.suggest(P.st(),App.today(),{}).filter(x=>x.recipe.ing.some(i=>i.foodId&&i.foodId===s.lot.foodId||KN.normName(i.n)===KN.normName(s.lot.name))).map(x=>({...x,n:x.missing.filter(m=>['none','part'].includes(m.status)).length})).sort((a,b)=>a.n-b.n);
+const uses=s=>s.batch||!P.eaten(s.lot)||s.state==='blocked'?[]:KN.suggest(P.st(),App.today(),{}).filter(x=>x.recipe.ing.some(i=>i.foodId&&i.foodId===s.lot.foodId||KN.normName(i.n)===KN.normName(s.lot.name))).map(x=>({...x,n:x.missing.filter(m=>['none','part'].includes(m.status)).length})).sort((a,b)=>a.n-b.n);
 const dishRow=x=>h('a',{class:'dlink',href:'#cook/'+encodeURIComponent(x.recipe.id)},P.dish(x.recipe,'s'),h('span',null,h('b',null,x.recipe.name),h('small',null,x.recipe.total?x.recipe.total+' min · ':'',x.n?h('em',{class:'miss'},`${x.n} missing`):h('em',{class:'yes'},'All at home'))));
 function context(){
   const all=data(),s=sel&&all.find(x=>x.lot.id===sel);if(!s)sel=null;
   return s?chosen(s):overview(all);
 }
 function chosen(s){
-  const l=s.lot,f=s.food,list=uses(s).slice(0,5),fact=(k,v,fn,word='Change')=>h('div',{class:'fact'},h('dt',null,k),h('dd',null,v),fn&&txt(word,fn,{'aria-label':`${word}: ${k}`}));
+  const l=s.lot,f=s.food,eat=P.eaten(l),list=uses(s).slice(0,5),fact=(k,v,fn,word='Change')=>h('div',{class:'fact'},h('dt',null,k),h('dd',null,v),fn&&txt(word,fn,{'aria-label':`${word}: ${k}`}));
   const [word,cls]=STATE[s.state]||[];
   return[h('div',{class:'phead'},h('h2',null,'Selected'),ib('close','Close',()=>pick(l.id))),
     h('div',{class:'cbody','data-pane':'stock '+l.id},h('div',{class:'chead'},face(s),h('div',null,h('h3',null,l.name),h('p',{class:'soft'},(f&&P.foodSub(f))||s.dep))),
       word&&h('p',{class:'cnotice '+cls},s.state==='blocked'?'The use-by date has passed. Do not eat it. If the date is wrong, change it.':s.state==='check'?'The best-before date has passed. Look, smell and taste before you use it.':'Best used in the next days.'),
-      h('dl',{class:'facts'},fact('Left',P.lotQty(s.q,l),()=>Pantry.part(s,'count')),fact(l.date.kind==='use_by'?'Use by':'Best before',l.date.d?P.dshort(l.date.d):'No date',()=>Pantry.dates(s)),fact('Place',P.LOC[l.loc],()=>Pantry.part(s,'move'),'Move'),
+      h('dl',{class:'facts'},fact('Left',P.lotQty(s.q,l),()=>Pantry.part(s,'count')),(eat||l.date.d)&&fact(l.date.kind==='use_by'?'Use by':'Best before',l.date.d?P.dshort(l.date.d):'No date',()=>Pantry.dates(s)),fact('Place',P.LOC[l.loc],()=>Pantry.part(s,'move'),'Move'),
         s.batch?l.cooked&&fact('Cooked',P.dweek(l.cooked)):fact('Opened',l.opened?P.dshort(l.opened):'No',()=>run({t:'lot.edit',lotId:l.id,opened:l.opened?null:App.today()},{say:l.opened?'Marked as not opened':'Marked as opened today'}),l.opened?'Undo':'Open')),
-      h('div',{class:'btns two'},s.state!=='blocked'&&btn('Log as eaten',()=>f&&!s.batch?Food.openFood(f,{lotId:l.id}):Diary.batchSheet(s),s.state==='check'?'':'main'),btn('Take out',()=>Pantry.part(s,'use')),btn('Throw away',()=>Pantry.part(s,'waste')),btn('All details',()=>Pantry.open(l.id))),
-      !s.batch&&s.state!=='blocked'&&h('section',null,h('h3',null,'Cook with it'),list.length?h('div',{class:'dlinks'},list.map(dishRow)):h('p',{class:'soft'},'No recipe of yours uses it yet.')))];
+      h('div',{class:'btns two'},eat&&s.state!=='blocked'&&btn('Log as eaten',()=>f&&!s.batch?Food.openFood(f,{lotId:l.id}):Diary.batchSheet(s),s.state==='check'?'':'main'),btn('Take out',()=>Pantry.part(s,'use')),btn('Throw away',()=>Pantry.part(s,'waste')),btn('All details',()=>Pantry.open(l.id))),
+      !s.batch&&eat&&s.state!=='blocked'&&h('section',null,h('h3',null,'Cook with it'),list.length?h('div',{class:'dlinks'},list.map(dishRow)):h('p',{class:'soft'},'No recipe of yours uses it yet.')))];
 }
 function overview(all){
   const need=all.filter(s=>s.state in RANK).sort(urgent),low=all.filter(s=>s.low&&!(s.state in RANK)),soon=new Set(need.filter(s=>s.state!=='blocked'&&!s.batch).map(s=>s.lot.id));

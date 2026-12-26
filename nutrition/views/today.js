@@ -157,7 +157,7 @@ Views.today={
 let addTab='recent'; // stays while the app is open
 function addSheet(d,m){
   const name=P.MEAL[m].toLowerCase(),s=sheet({title:'Add to '+name,sub:d===App.today()?null:P.dweek(d),tall:true});
-  const ctx={d,meal:m},all=KN.stock(P.st(),App.today()),home=all.filter(x=>x.state!=='blocked'),blocked=all.length-home.length;
+  const ctx={d,meal:m},all=KN.stock(P.st(),App.today()).filter(x=>P.eaten(x.lot)),home=all.filter(x=>x.state!=='blocked'),blocked=all.length-home.length;
   const batches=home.filter(x=>x.lot.kind==='batch'),foods=home.filter(x=>x.lot.kind!=='batch');
   const recipes=Object.values(P.st().recipes).sort((a,b)=>b.fav-a.fav||a.name.localeCompare(b.name));
   const foodRow=f=>{const u=Food.lastUsed(f),n=KN.nutrients(f,u.q,u.u);return row({title:f.name,sub:[f.brand,P.qty(u.q,u.u,true)].filter(Boolean).join(', '),fig:P.track()!=='none'&&n.kcal!==null?P.fig(P.nval('kcal',n.kcal),'kcal'):null,onclick:()=>Food.openFood(f,ctx)})};

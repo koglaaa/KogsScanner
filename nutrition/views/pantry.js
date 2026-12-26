@@ -6,7 +6,7 @@ let filter='all',query='',dept='',list=null;
 // another choice begins at the top of the list; the bar above it never moves
 const show=()=>{list.replaceChildren(groups());App.paneTop('pantry')};
 
-const row1=(s,find)=>row({title:P.mark(s.lot.name,find),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,find&&!find.test(s.lot.name)?[s.food?.brand,s.food?.de].filter(Boolean).map(t=>[P.mark(t,find),', ']):'',filter==='dates'?P.LOC[s.lot.loc]+', ':'',P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
+const row1=(s,find)=>row({title:P.mark(s.lot.name,find),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),sub:h('span',null,find&&!find.test(s.lot.name)?[s.food?.brand,s.food?.de].filter(Boolean).map(t=>[P.mark(t,find),', ']):'',filter==='dates'?P.LOC[s.lot.loc]+(P.eaten(s.lot)?', ':''):'',(P.eaten(s.lot)||s.lot.date.d)&&P.status(s)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>lotSheet(s.lot.id),key:'l-'+s.lot.id});
 function groups(){
   const all=KN.stock(P.st(),App.today()),find=query?KN.matcher(query):null,line=s=>row1(s,find);
   const found=find?all.filter(s=>find.test(s.lot.name,s.food?.brand,s.food?.de)):all,hit=found.filter(s=>!dept||s.lot.kind!=='batch'&&(P.deptOf(s.lot)||'Other')===dept);
@@ -16,7 +16,7 @@ function groups(){
     :P.empty(`Nothing in the pantry matches “${query}”.`,btn(`Put “${query}” in the pantry`,()=>add(query),'main'),btn(`Put “${query}” on the shopping list`,()=>run({t:'shop.add',items:[{name:query,foodId:null,q:null,u:null,aisle:'',need:[],src:'me'}]},{say:query+' is on the shopping list'})))):null;
   if(!hit.length)return none()||h('p',{class:'soft'},'Nothing here.');
   if(filter==='dates'){
-    const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate');
+    const d=hit.filter(s=>['blocked','check','soon'].includes(s.state)),rest=hit.filter(s=>s.state==='nodate'&&P.eaten(s.lot));
     if(find&&!d.length&&!rest.length)return none();
     return h('div',{class:'cols '+(rest.length?'c2':'whole')},d.length?panel({title:'Expired or expiring soon'},d.map(line)):panel(null,h('div',{class:'pbody'},h('p',{class:'soft'},'No date is close or has passed.'))),rest.length>0&&panel({title:'No date entered'},rest.map(line)));
   }
@@ -53,22 +53,22 @@ function lotSheet(id){
   const sh=sheet({title:s.lot.name,sub:s.food&&P.foodSub(s.food)});
   const off=Store.on(()=>{s=find(id);if(!sh.open)return off();if(s)show();else{off();sh.close()}});
   function show(){
-    const l=s.lot,open=l.opened;
+    const l=s.lot,open=l.opened,eat=P.eaten(l);
     const fact=(t,v,b,fn,sub)=>row({title:t,sub,fig:h('span',{class:'factv'},v),after:h('button',{type:'button',class:'txt',onclick:fn,'aria-label':`${b}: ${t}`},b)});
     sh.body(h('div',{class:'stack'},s.state==='blocked'&&P.warn('The use-by date has passed. It is left out of suggestions and cannot be eaten or cooked from here. If the date is wrong, change it.'),
       h('div',{class:'rows'},
         fact('Left',P.lotQty(s.q,l),'Correct amount',()=>part(s,'count')),
         l.kind==='food'&&l.unit==='pc'&&fact('Counted in',P.isPack(l)?'Packs':'Pieces','Change',()=>unitSheet(s),P.guessed(l)?'Guess, size not known':'Size not known'),
         fact('Place',P.LOC[l.loc],'Move',()=>part(s,'move')),
-        fact('Date',P.status(s),'Change',()=>dates(s)),
+        (eat||l.date.d)&&fact('Date',P.status(s),'Change',()=>dates(s)),
         l.kind==='batch'?row({title:'Cooked',fig:h('span',null,l.cooked?P.dweek(l.cooked):'')})
           :fact('Opened',open?P.dshort(open):'No',open?'Mark as closed':'Mark as opened',()=>run({t:'lot.edit',lotId:l.id,opened:open?null:App.today()},{say:open?'Marked as not opened':'Marked as opened today'})),
         l.bought&&row({title:'Bought',fig:h('span',null,P.dweek(l.bought))}),
         l.frozen&&row({title:'Frozen',fig:h('span',null,P.dweek(l.frozen))})),
       l.kind==='batch'&&P.track()!=='none'&&l.partial&&h('div',{class:'sect'},h('h3',null,'Values'),P.label([{head:'per portion',sum:l.partial}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(l.partial,'ingredient'))),
-      l.kind==='food'&&!s.food&&h('div',{class:'btns'},btn('Add nutrition values',()=>Food.pickFood(`Which food is “${l.name}”?`,f=>run({t:'mark.link',name:l.name,foodId:f.id},{say:'Linked. The values are now stored for good.'}))))));
+      l.kind==='food'&&eat&&!s.food&&h('div',{class:'btns'},btn('Add nutrition values',()=>Food.pickFood(`Which food is “${l.name}”?`,f=>run({t:'mark.link',name:l.name,foodId:f.id},{say:'Linked. The values are now stored for good.'}))))));
     sh.foot(h('div',{class:'btns'},btn('Throw away',()=>part(s,'waste')),btn('Take out',()=>part(s,'use')),
-      s.state!=='blocked'&&btn('Log as eaten',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
+      eat&&s.state!=='blocked'&&btn('Log as eaten',()=>s.food&&l.kind==='food'?Food.openFood(s.food,{lotId:l.id}):Diary.batchSheet(s),'main')));
   }
   show();
 }

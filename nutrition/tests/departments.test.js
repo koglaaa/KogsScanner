@@ -13,7 +13,7 @@ const WANT={
   'Breakfast & baking':['Haferflocken','Weizenmehl','Zucker','Honig','Erdnussbutter','Müsli'],
   'Sweets & snacks':['Milchschokolade','Kartoffelchips','Proteinriegel','Mandeln','Butterkekse'],
   'Drinks':['Mineralwasser','Orangensaft','Bier','Kaffee','Haferdrink','Grüner Tee','Coca Cola'],
-  'Household & care':['Toilettenpapier','Geschirrspültabs','Spülmittel','Zahnpasta','Müllsäcke']};
+  'Household & care':['Toilettenpapier','Geschirrspültabs','Spülmittel','Zahnpasta','Müllsäcke','Kitchen towels','Paper towels','Napkins','Baking paper','Hand cream','Dishwasher tablets','Shower gel']};
 test('product names find their department, in German and English',()=>{
   const wrong=[];for(const [d,l] of Object.entries(WANT))for(const n of l)if(D.guess(n)!==d)wrong.push(`${n}: ${D.guess(n)||'none'}, not ${d}`);
   assert.deepEqual(wrong,[]);

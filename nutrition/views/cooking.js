@@ -90,7 +90,7 @@ function scanUse(r,n,lines,done){
   Food.pickFood('Scan what you use',(f,linked)=>{
     const lots=()=>KN.available(P.st(),{foodId:f.id,name:f.name},App.today()).lots.filter(x=>x.lot.kind==='food');
     // stock that came from a receipt may not know its food yet
-    const open=lots().length?[]:KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='food'&&!x.lot.foodId&&x.state!=='blocked');
+    const open=lots().length?[]:KN.stock(P.st(),App.today()).filter(x=>x.lot.kind==='food'&&P.eaten(x.lot)&&!x.lot.foodId&&x.state!=='blocked');
     if(!open.length)return howMuch(r,n,f,lots(),lines,done,linked);
     open.sort((a,b)=>like(b.lot.name,f.name)-like(a.lot.name,f.name));
     const s=sheet({title:'Which pack are you using?',sub:f.name});

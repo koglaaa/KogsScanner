@@ -42,12 +42,12 @@ function take(text){
   if(!p.items.length&&!p.warnings.length)throw bad('No items were found in it.');
   const rid=Receipt.rid(p),known=KN.standards(P.st());
   // what the list knows about a thing is better than a guess from the printed name
-  const byList=r=>{const i=P.st().shop[r.itemId],dept=i&&P.deptOf(i);return i?{stock:dept!=='Household & care',...(r.listed&&dept&&{loc:Depts.place(dept)})}:null};
+  const byList=r=>{const i=P.st().shop[r.itemId],dept=i&&P.deptOf(i);return i?{stock:true,...(r.listed&&dept&&{loc:Depts.place(dept)})}:null};
   const rows=Receipt.propose(P.st(),p).map((r,i)=>mk({...r,...byList(r),n:i,std:known.some(s=>r.foodId&&s.foodId===r.foodId||KN.normName(s.name)===KN.normName(r.name))}));
   cur={p,rid,rows,store:p.store||'',d:p.d||App.today(),noDate:!p.d,lines:[...p.warnings],again:!!rid&&KN.hasReceipt(P.st(),rid)};
 }
 // "group" is where a row stood when the list was built, so ticking never moves it
-const mk=r=>({...r,q:r.amount?.q??r.count??1,u:r.amount?.u||'pc',fit:r.stock,date:{kind:'unknown',d:null},group:r.stock?r.loc:'no'});
+const mk=r=>({...r,q:r.amount?.q??r.count??1,u:r.amount?.u||'pc',date:{kind:'unknown',d:null},group:r.stock?r.loc:'no'});
 async function next(){
   if(busy)return;busy=true;cur=null;show();
   while(queue.length&&!cur){
@@ -112,9 +112,9 @@ function compare(){
   const ask=(name,sub,on,set,edit)=>{const c=h('input',{type:'checkbox',checked:on,'aria-label':`Move ${name} to the pantry`,onchange:()=>{set(c.checked);foot()}});
     return h('div',{class:'row'},h('label',{class:'tick'},c),edit?h('button',{type:'button',class:'tap flush','aria-label':'Change '+name,onclick:edit},h('span',{class:'rt'},h('b',null,name),sub&&h('small',null,sub))):h('div',{class:'still'},h('span',{class:'rt'},h('b',null,name),sub&&h('small',null,sub))))};
   const part=(title,note,rows)=>rows.length>0&&h('section',{class:'cmp'},h('h3',null,title),h('p',{class:'note'},note),h('div',{class:'rows'},rows));
-  const row=(r,mine)=>ask(r.name,[r.printed!==r.name&&r.printed,P.qty(r.q,r.u),r.cents!=null&&euro(r.cents)].filter(Boolean).join(', '),mine?!r.leave:r.stock,v=>{r.asked=true;r.leave=!v;r.stock=v&&(!mine||r.fit)}, // soap leaves the list, but does not go into the pantry
+  const row=(r,mine)=>ask(r.name,[r.printed!==r.name&&r.printed,P.qty(r.q,r.u),r.cents!=null&&euro(r.cents)].filter(Boolean).join(', '),mine?!r.leave:r.stock,v=>{r.asked=true;r.leave=!v;r.stock=v},
     ()=>itemSheet(r));
-  function foot(){const {both,only,more,gone}=sides(),n=[...both,...only,...more].filter(r=>r.stock).length+gone.filter(i=>!skip.has(i.id)&&Buying.stays(i)).length;
+  function foot(){const {both,only,more,gone}=sides(),n=[...both,...only,...more].filter(r=>r.stock).length+gone.filter(i=>!skip.has(i.id)).length;
     s.foot(btn(cur.again?'Add it a second time':n?`Move ${n} to Pantry`:'Finish shopping',()=>{if(finish())s.close()},'main',{'data-once':true,key:'fin'}))}
   cmp=()=>{const {both,only,more,gone}=sides();
     s.body(h('div',{class:'stack'},why&&warn(why),
@@ -211,7 +211,7 @@ function itemRow(r){
   const t=h('input',{type:'checkbox',checked:r.stock,'aria-label':`${r.name} into the pantry`,key:'rt-'+r.n,onchange:()=>{r.stock=t.checked;say();count()}});
   const vals=r.food?[r.food.name!==r.name&&r.food.name,P.track()!=='none'&&r.food.n.kcal!=null&&`${P.nval('kcal',r.food.n.kcal)} kcal/100 ${r.food.per}`].filter(Boolean).join(', '):'';
   // what will happen to a row that was ticked or unticked by hand; same line, so nothing moves
-  const why=r.group!=='no'?'':Receipt.isDeposit(r.printed||r.name)?'deposit':Receipt.isFood(r.printed||r.name)?'':'not food',info=h('small');
+  const why=r.group!=='no'?'':Receipt.isDeposit(r.printed||r.name)?'deposit':Receipt.isKept(r.printed||r.name)?'':'only paid for',info=h('small');
   const say=()=>{info.textContent=[P.qty(r.q,r.u)+(r.unitFrom==='guess'&&r.stock&&['pc','pack'].includes(r.u)?' (guess)':''),r.group==='no'?r.stock?'into the '+P.LOC[r.loc].toLowerCase():why:!r.stock&&'not added',
     r.date.d&&(r.date.kind==='use_by'?'use by ':'best before ')+P.dshort(r.date.d),r.std&&'standard item',r.itemId&&'on your list'].filter(Boolean).join(', ')};say();
   return h('div',{class:'row'},h('label',{class:'tick'},t),h('button',{type:'button',class:'tap flush',key:'rr-'+r.n,'aria-label':'Change '+r.name,onclick:()=>itemSheet(r)},

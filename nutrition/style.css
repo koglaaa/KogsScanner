@@ -779,6 +779,7 @@ mark{background:none;color:inherit;font-weight:700}
   .brow .tick{display:flex;align-items:center;justify-content:center;flex:none;width:32px;margin:0;padding:0;cursor:pointer}.brow .tick input{width:18px;height:18px;margin:0}
   .bname{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto 66px;align-items:center;gap:8px;padding:4px 4px;border:0;background:none;color:inherit;font:inherit;font-size:.875rem;text-align:left}
   .bname b{font-weight:500;line-height:1.25;overflow-wrap:anywhere}.bq{font-weight:600;white-space:nowrap}.bd{font-size:.8125rem;color:var(--soft);text-align:right}.bd.now{color:var(--amber);font-weight:600}
+  .brow.glide{position:relative;z-index:1;background:var(--panel);box-shadow:0 2px 10px rgba(0,0,0,.08)}
   .brow.done b{color:var(--soft);text-decoration:line-through;text-decoration-thickness:1px}.brow.done .bq{color:var(--soft);font-weight:500}
   .blist{list-style:none;margin:0;padding:0}.blist li{display:flex;align-items:center;gap:9px;min-height:32px;border-top:1px solid var(--line)}.blist li:first-child{border-top:0}
   .blist .ico{width:16px;height:16px;color:var(--green)}.blist b{flex:1;font-weight:500}.blist span{white-space:nowrap;font-weight:600}.blist.old{color:var(--soft)}.blist.old span{font-weight:400}

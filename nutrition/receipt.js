@@ -38,15 +38,17 @@ function linesFromItems(items) {
 
 // German joins words, so a household word inside a food name must not count: Sonnenblumenbrot, Schwammerl, Serviettenknödel,
 // Bauernpfandl, Pflastersteine (gingerbread). Flowers are a word that starts or ends with "blumen".
-const NON_FOOD = new RegExp([
-  'sackerl', 'trage?tasche', 'obstsack', 'stofftasche', 'papiertasche', 'einkaufstasche', 'pfand(?!l(?:\\b|n))', 'leergut', 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
-  'gutschein', 'toilettenpapier', 'klopapier', '\\bwc\\b', 'küchenrolle', 'kuechenrolle', 'taschentuch', 'taschentüch', 'zahnpasta', 'zahncreme',
+const PAID_ONLY = ['sackerl', 'trage?tasche', 'obstsack', 'stofftasche', 'papiertasche', 'einkaufstasche', 'pfand(?!l(?:\\b|n))', 'leergut',
+  'gutschein', 'liefergebühr', 'versand', 'servicegebühr'];
+const NON_FOOD = new RegExp([...PAID_ONLY, 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
+  'toilettenpapier', 'klopapier', '\\bwc\\b', 'küchenrolle', 'kuechenrolle', 'taschentuch', 'taschentüch', 'zahnpasta', 'zahncreme',
   'zahnbürste', 'shampoo', 'duschgel', '\\bseife', 'flüssigseife', '\\bdeo', 'windel', 'batterie', 'müllsack', 'müllbeutel', 'alufolie',
   'frischhaltefolie', 'backpapier', 'serviette(?!n-?kn)', '\\bkerze', 'zeitung', 'zigarette', 'tabak', 'katzen(?!zungen)', 'hunde(?!rt)', 'reiniger',
-  'weichspüler', 'weichspueler', '\\bputz', 'schwamm(?!erl)', 'rasier', 'tampon', 'slipeinlage', '\\bwatte', 'pflaster(?!stein)', '\\bblumen(?!kohl|honig)', 'blumen(?![a-zäöüß])', 'feuerzeug',
-  'liefergebühr', 'versand', 'servicegebühr'
+  'weichspüler', 'weichspueler', '\\bputz', 'schwamm(?!erl)', 'rasier', 'tampon', 'slipeinlage', '\\bwatte', 'pflaster(?!stein)', '\\bblumen(?!kohl|honig)', 'blumen(?![a-zäöüß])', 'feuerzeug'
 ].join('|'), 'i');
 const isFood = name => !NON_FOOD.test(String(name ?? ''));
+// kitchen towels go into the pantry too; bags, deposits and fees are only paid for
+const isKept = (re => name => !re.test(String(name ?? '')))(new RegExp(PAID_ONLY.join('|'), 'i'));
 const isDeposit = name => /pfand(?!l(?:\b|n))|leergut/i.test(String(name ?? ''));
 
 const FREEZER = /\btk\b|^tk[- ]|tiefk|gefroren|speiseeis|\beis\b|eiscreme|pizza(?!teig|k[äa]|tomat|gew|sauce|so[sß]|mehl|schinken|salami)|fischst|pommes/i;
@@ -468,7 +470,7 @@ function propose(state, parsed) {
       ((food && i.foodId === food.id) || KN.markId(i.name) === key || (mark?.as && KN.markId(i.name) === KN.markId(mark.as)) || (food && KN.markId(i.name) === KN.markId(food.name))));
     if (wanted) settled.add(wanted.id);
     return {
-      ...it, name: mark?.as || it.name, printed: it.name, key, stock: mark ? mark.stock : it.food, foodId: food ? food.id : null, food, amount, unitFrom: one ? null : told ? 'me' : 'guess', sizeFrom,
+      ...it, name: mark?.as || it.name, printed: it.name, key, stock: !it.food && isKept(it.name) || (mark ? mark.stock : it.food), foodId: food ? food.id : null, food, amount, unitFrom: one ? null : told ? 'me' : 'guess', sizeFrom,
       loc: mark ? mark.loc : it.loc, itemId: wanted ? wanted.id : null, known: !!(mark || food)
     };
   });
@@ -483,6 +485,6 @@ function propose(state, parsed) {
   return rows;
 }
 
-const Receipt = { linesFromItems, parse, isFood, isDeposit, guessLoc, rid, propose };
+const Receipt = { linesFromItems, parse, isFood, isKept, isDeposit, guessLoc, rid, propose };
 if (typeof module !== 'undefined' && module.exports) module.exports = Receipt; else root.Receipt = Receipt;
 })(typeof self !== 'undefined' ? self : this);

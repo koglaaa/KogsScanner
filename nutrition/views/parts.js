@@ -223,6 +223,8 @@ function together(list){ // [{r, n}]
   for(const {r,n} of list)for(const i of KN.scale(r,n).ing){const k=(i.foodId||KN.normName(i.n))+'|'+(KN.anyUnit(i.u||'pc')||i.u),x=by.get(k);if(x&&x.q!==null&&i.q!==null)x.q=+(x.q+i.q).toFixed(3);else by.set(x?k+by.size:k,{...i})}
   return{serves:1,name:'',ing:[...by.values()]};
 }
-window.P={lack,lackItems,together,slotFor,disc,deptOf,deptDisc,mark,dish,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,until,mealNow,
+// kitchen towels and soap are in the pantry like everything else, but nobody eats them
+const eaten=l=>l.kind==='batch'||deptOf(l)!=='Household & care';
+window.P={eaten,lack,lackItems,together,slotFor,disc,deptOf,deptDisc,mark,dish,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,until,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();
