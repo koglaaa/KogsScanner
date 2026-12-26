@@ -19,7 +19,8 @@ const PAGES={
   delete:['Delete all data',()=>'On this device',wipe],
 };
 // inside Morrow: the reader is built in, and everything is deleted on the device where it was started
-if(window.HOST){delete PAGES.example;delete PAGES.reader;delete PAGES.delete}
+if(window.HOST){delete PAGES.example;delete PAGES.reader;delete PAGES.delete
+  PAGES.samples=['Sample recipes',()=>sampled().length?`${sampled().length} in your recipes`:'30 recipes to keep',samples]}
 Views.more={
   render(page){
     const menu=on=>panel(null,
@@ -83,6 +84,34 @@ function recipes(){
     },'main')))),
     panel({title:'To Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields Morrow Plan uses. Morrow Plan does not open this file. ${window.HOST?'The button “Recipes” above takes your recipes over instead.':'With sync on, its Morrow Table page offers your recipes instead.'}`),h('div',{class:'btns'},btn('Save recipes as a file',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
+// inside Morrow: the recipes of the example, with their photos, can become the person's own. Their ids start with "pv-",
+// so a second tap adds nothing twice and they can be taken out again together.
+const sampled=()=>Object.keys(Store.state.recipes).filter(id=>id.startsWith('pv-'));
+let adding=false;
+async function addSamples(){
+  if(adding)return;adding=true;App.redraw();
+  try{
+    const got=await window.HOST.ask('samples'),fresh=got.recipes.filter(r=>!Store.state.recipes[r.id]&&!Store.state.tomb[r.id]);
+    const back=got.recipes.filter(r=>Store.state.tomb[r.id]); // removed before: added again on this tap
+    const list=[...fresh,...back];
+    if(list.length&&!run(list.map(recipe=>({t:'recipe.save',recipe})),{say:`${count(list.length,'recipe')} added`}))return;
+    let failed=0;
+    for(const r of got.recipes){const photo=got.photos?.[r.name];
+      if(photo&&Store.state.recipes[r.id]&&!Pictures.get(r.id))await Pictures.set(r.id,photo).catch(()=>failed++)}
+    if(failed)toast(`${count(failed,'photo')} could not be added`);
+    else if(!got.photos)toast('The recipes are added. Their photos could not be loaded.');
+    else if(!list.length)toast('They are all there already');
+  }catch{toast('The sample recipes could not be loaded')}
+  finally{adding=false;App.redraw()}
+}
+function samples(){
+  const n=sampled().length;
+  return panel(null,h('div',{class:'pbody stack'},
+    h('p',null,'30 recipes with photos, the ones the example shows. Added here, they are your own: they appear on your other devices and their photos go to your Drive. You can change or delete each one.'),
+    h('div',{class:'btns'},btn(adding?'Adding…':'Add to my recipes',addSamples,'main',{disabled:adding}),
+      n&&btn(`Remove all ${n}`,()=>{run(sampled().map(recipeId=>({t:'recipe.del',recipeId})),{say:`${count(n,'recipe')} removed`});App.redraw()}))));
+}
+
 // an invented kitchen to try things out; the page starts again, so nothing of it can mix with the person's own data
 function example(){
   const on=Store.isExample,flip=()=>{try{on?localStorage.removeItem('kogsnutrition-example'):localStorage.setItem('kogsnutrition-example','on')}catch{return toast('This browser does not allow saving.')}location.hash='#today';location.reload()};
