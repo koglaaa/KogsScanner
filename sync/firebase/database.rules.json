@@ -1,0 +1,16 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "u": {
+      "$user": {
+        ".read": "auth != null && auth.uid === $user",
+        ".write": "auth != null && auth.uid === $user",
+        "r": {
+          ".indexOn": "s",
+          "$record": { ".validate": "newData.hasChildren(['s', 'j']) && newData.child('s').isNumber() && newData.child('j').isString() && newData.child('j').val().length < 200000" }
+        }
+      }
+    }
+  }
+}

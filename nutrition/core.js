@@ -8,7 +8,9 @@ const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const LOCS = ['pantry', 'fridge', 'freezer'];
 const LOT_UNITS = ['g', 'ml', 'pc', 'portion'];
 const WHY = ['add', 'eat', 'cook', 'waste', 'correct', 'split', 'undo'];
-const TABLES = ['foods', 'diary', 'lots', 'recipes', 'shop', 'buys', 'hints', 'marks'];
+const TABLES = ['foods', 'diary', 'lots', 'recipes', 'shop', 'buys', 'hints', 'marks', 'water', 'plan', 'media'];
+// tables that documents saved by an older version do not have
+const LATER = ['marks', 'water', 'plan', 'media'];
 const MASS = { g: 1, kg: 1000, dag: 10 };
 const VOLUME = { ml: 1, cl: 10, dl: 100, l: 1000, tbsp: 15, tsp: 5 };
 const ALIASES = { el: 'tbsp', tl: 'tsp', stk: 'pc', 'stück': 'pc', pcs: 'pc', pkg: 'pack', pck: 'pack', liter: 'l' };
@@ -393,12 +395,81 @@ function pickLots(state, foodId, q, u, today) {
   return picks;
 }
 
+/* ---------- the shopping list on several devices ----------
+   Two devices may change the same line at once: one ticks it, the other wants more of it. So each field of a changed line
+   remembers when it changed (`f`), and its amount is kept as one typed amount plus what was added to it:
+     a = {q, u, t: when it was typed, p: {id: [q, u, t]}: additions, s: ids of the additions that are already in q}
+   `q` and `u` of the line always show the sum. A line without `f` and `a` has not been changed since it was made. */
+const SHOP_FIELDS = ['name', 'foodId', 'aisle', 'need', 'src', 'checked', 'bought', 'plan'];
+const newest = r => Math.max(r.a ? r.a.t : 0, ...Object.values(r.f || {}), ...Object.values(r.a?.p || {}).map(x => x[2]));
+function withStamps(r) {
+  // an older version of the app changes a line without keeping these stamps: then all of it counts as changed at that time
+  if (r.f && r.a && newest(r) === r.up) return r;
+  return { ...r, f: Object.fromEntries(SHOP_FIELDS.map(k => [k, r.up])), a: { q: r.q, u: r.u, t: r.up, p: {}, s: [] } };
+}
+function sumOf(r) {
+  const { q, u, p, s } = r.a;
+  const more = Object.entries(p).filter(([id]) => !s.includes(id)).sort(([x], [y]) => (x < y ? -1 : 1));
+  let sum = q, un = u;
+  for (const [, [n, v]] of more) {
+    if (sum === null) { sum = n; un = v; continue; }
+    const c = n === null ? null : convert(null, n, v, un);
+    if (c !== null) sum += c;
+  }
+  return { ...r, q: sum === null ? null : r3(sum), u: sum === null ? null : un };
+}
+function stamped(record, { plus, ...patch }, up) {
+  const old = withStamps(record), f = { ...old.f };
+  for (const k of SHOP_FIELDS) if (k in patch) f[k] = up;
+  let a = old.a;
+  if (plus) a = { ...a, p: { ...a.p, [plus.id]: [plus.q, plus.u, up] } };
+  if ('q' in patch) a = { q: patch.q, u: 'u' in patch ? patch.u : old.u, t: up, p: a.p, s: Object.keys(a.p).sort() };
+  const next = { ...old, ...patch, f, a, up };
+  if (newest(next) < up) f.name = up; // nothing of the above changed: the line itself was touched
+  return sumOf(next);
+}
+// the same text for the same content, whatever the order of the keys
+const plain = x => JSON.stringify(x, (k, v) => (isObj(v) ? Object.fromEntries(Object.keys(v).sort().map(i => [i, v[i]])) : v));
+const later = (x, tx, y, ty) => (tx !== ty ? tx > ty : (plain(x) ?? '') >= (plain(y) ?? ''));
+function mergeLine(one, two) {
+  const x = withStamps(one), y = withStamps(two);
+  const out = { ...(later(x, x.up, y, y.up) ? { ...y, ...x } : { ...x, ...y }), f: {} };
+  for (const k of SHOP_FIELDS) {
+    const mine = later(x[k], x.f[k], y[k], y.f[k]);
+    out[k] = mine ? x[k] : y[k];
+    if (out[k] === undefined) delete out[k];
+    out.f[k] = Math.max(x.f[k], y.f[k]);
+  }
+  const typed = later([x.a.q, x.a.u, x.a.s], x.a.t, [y.a.q, y.a.u, y.a.s], y.a.t) ? x.a : y.a;
+  const p = { ...x.a.p };
+  for (const [id, v] of Object.entries(y.a.p)) if (!p[id] || later(v, v[2], p[id], p[id][2])) p[id] = v;
+  out.a = { ...typed, p };
+  out.at = Math.min(x.at, y.at);
+  out.up = newest(out);
+  return sumOf(out);
+}
+// The same thing written on the list on two devices that did not know of each other becomes one line, as it would on one device.
+function foldLines(merged) {
+  const open = Object.values(merged.shop).filter(i => !i.checked && !i.bought && !i.plan).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  const kept = [];
+  for (const i of open) {
+    const n = kept.findIndex(k => sameThing(k, i) && (k.q === null) === (i.q === null) && (i.q === null || convert(null, i.q, i.u, k.u) !== null));
+    if (n < 0) { kept.push(i); continue; }
+    const k = withStamps(kept[n]), up = Math.max(k.up, i.up);
+    const f = { ...k.f, need: up, foodId: k.foodId ? k.f.foodId : up };
+    const line = sumOf({ ...k, f, need: [...new Set([...k.need, ...i.need])].sort(), foodId: k.foodId || i.foodId, a: { ...k.a, p: { ...k.a.p, [i.id]: [i.q, i.u, i.up] } }, up });
+    kept[n] = merged.shop[line.id] = line;
+    delete merged.shop[i.id];
+    merged.tomb[i.id] = Math.max(i.up, merged.tomb[i.id] || 0);
+  }
+}
+
 /* ---------- operations ---------- */
 
 // A draft of the state: a table is copied the first time it is written, records are replaced, never edited.
 function draft(state, op, now) {
-  // documents saved before receipts existed have no marks table yet
-  const next = { ...state, marks: state.marks || {} };
+  const next = { ...state };
+  for (const name of LATER) next[name] ||= {};
   const copied = new Set();
   let serial = 0;
   const table = name => {
@@ -411,13 +482,18 @@ function draft(state, op, now) {
     newId: () => `${tx.base}-${serial++}`,
     start(base) { tx.base = base; serial = 0; },
     put(name, record) {
+      if (has(next.tomb, record.id) && next.tomb[record.id] >= record.up) record = { ...record, up: next.tomb[record.id] + 1 };
       table(name)[record.id] = record;
       if (has(next.tomb, record.id)) delete table('tomb')[record.id];
       return record;
     },
     create(name, fields) { return tx.put(name, { id: tx.newId(), ...fields, at: now, up: now }); },
-    update(name, record, patch) { return tx.put(name, { ...record, ...patch, up: now }); },
-    remove(name, id) { delete table(name)[id]; table('tomb')[id] = now; }
+    // a change is always newer than what it changes, also when the clock of the other device was ahead
+    update(name, record, patch) {
+      const up = Math.max(now, (record.up || 0) + 1);
+      return tx.put(name, name === 'shop' ? stamped(record, patch, up) : { ...record, ...patch, up });
+    },
+    remove(name, id) { const r = table(name)[id]; delete table(name)[id]; table('tomb')[id] = Math.max(now, r?.up || 0); }
   };
   return tx;
 }
@@ -533,6 +609,14 @@ function ratio(tx, entry, q, u) {
   return x === null ? fail('bad_unit', 'These units cannot be converted for this food.') : x / entry.q;
 }
 
+// New records get ids made from what they are about, so that two devices that do the same thing make the same records and a
+// merge joins them. Once they were undone or deleted here, their ids are spent and the ids of the operation are used.
+function startOnce(tx, base) {
+  const s = tx.state;
+  for (const t of [s.buys, s.diary, s.tomb, s.moves]) for (const id in t) if (id.startsWith(base + '-')) return;
+  tx.start(base);
+}
+
 const itemUnit = (q, u) => (q === null ? null : anyUnit(u || 'pc'));
 const shopQty = q => (q === null || q === undefined ? null : positive(q));
 
@@ -540,13 +624,13 @@ const shopQty = q => (q === null || q === undefined ? null : positive(q));
 function mergeTarget(tx, item) {
   for (const old of Object.values(tx.state.shop)) {
     if (old.checked || old.bought || !sameThing(old, item)) continue;
-    if (old.q === null && item.q === null) return { old, q: null };
+    if (old.q === null && item.q === null) return { old, add: null };
     if (old.q === null || item.q === null) continue;
     // a pack becomes pieces only when the food says how many it holds
     const food = findFood(tx.state, item.foodId || old.foodId);
     if (anyUnit(item.u) !== anyUnit(old.u) && [item.u, old.u].map(unit).includes('pack') && !food?.pack) continue;
     const add = convert(food, item.q, item.u, old.u);
-    if (add !== null) return { old, q: r3(old.q + add) };
+    if (add !== null) return { old, add: r3(add) };
   }
   return null;
 }
@@ -559,7 +643,7 @@ function addItem(tx, raw) {
   const merge = mergeTarget(tx, item);
   if (!merge) return tx.create('shop', { ...item, checked: false, bought: false }).id;
   const { old } = merge;
-  return tx.update('shop', old, { q: merge.q, foodId: old.foodId || item.foodId, need: [...new Set([...old.need, ...item.need])] }).id;
+  return tx.update('shop', old, { ...(merge.add !== null && { plus: { id: tx.newId(), q: merge.add, u: old.u } }), foodId: old.foodId || item.foodId, need: [...new Set([...old.need, ...item.need])] }).id;
 }
 
 // A smaller purchase leaves the rest on the list; anything else closes the item.
@@ -720,6 +804,13 @@ function addRow(tx, row, head) {
   const loc = place(row.loc || 'pantry');
   const food = row.foodId ? useFood(tx, row.foodId) : null;
   const foodId = food ? food.id : null;
+  if (row.buyId) {
+    // bought by hand before the receipt came: it only learns its price and shop. Pantry and list are done already
+    const buy = need(tx, 'buys', row.buyId);
+    tx.update('buys', buy, { cents, store: head.store, d: head.d, rid: head.rid });
+    if (row.mark !== false && row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { foodId: buy.foodId, loc, stock: !!row.stock, as: buy.name });
+    return { buyId: buy.id, lotId: null };
+  }
   const item = row.itemId ? need(tx, 'shop', row.itemId) : null;
   let buyId = null;
   if (head.kind === 'receipt') {
@@ -744,6 +835,22 @@ function addRow(tx, row, head) {
     if (row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { ...known, ...seen(markOf(tx.state, text(row.printed))), as: name });
   }
   return { buyId, lotId };
+}
+
+const PLAN_KINDS = ['cook', 'left', 'quick', 'takeaway', 'out', 'none', 'empty'];
+const MEDIA_KINDS = ['cover', 'meal', 'product', 'receipt'];
+const sameMeal = (a, b) => a.kind === b.kind && (a.recipeId || null) === (b.recipeId || null) && (a.portions || null) === (b.portions || null);
+// A dish that is no longer planned: list lines only it needed go, as far as the plan put them there.
+function releaseNeeds(tx, old) {
+  if (!old.recipeId || Object.values(tx.state.plan).some(r => r.recipeId === old.recipeId && r.d >= tx.today && r.kind !== 'empty')) return;
+  for (const i of Object.values(tx.state.shop)) {
+    if (i.src !== 'recipe' || i.checked || i.bought || !i.need.includes(old.name)) continue;
+    const rest = i.need.filter(n => n !== old.name);
+    if (rest.length) { tx.update('shop', i, { need: rest }); continue; }
+    const extra = extraOf(i);
+    if (extra > 0) tx.update('shop', i, { plan: undefined, q: r3(convert(null, extra, i.plan.u, i.u)), need: [], src: 'me' });
+    else tx.remove('shop', i.id);
+  }
 }
 
 const OPS = {
@@ -862,6 +969,8 @@ const OPS = {
     // a planned meal is logged once, however often it is asked for
     const same = text(op.slot) && Object.values(tx.state.diary).find(e => e.slot === op.slot);
     if (same) return { id: same.id };
+    // logged on two devices before they met: the same id joins it to one entry
+    if (text(op.slot)) startOnce(tx, 'slot:' + text(op.slot));
     return { id: addEntry(tx, op).id };
   },
   'diary.edit'(tx, op) {
@@ -979,8 +1088,7 @@ const OPS = {
       if (i.plan?.k !== k || i.bought || i.checked || now.has(i.plan.key)) continue;
       const extra = extraOf(i);
       if (extra > 0) {
-        const { plan: gone, ...mine } = i;
-        tx.put('shop', { ...mine, q: r3(convert(null, extra, gone.u, i.u)), need: [], src: 'me', up: tx.now });
+        tx.update('shop', i, { plan: undefined, q: r3(convert(null, extra, i.plan.u, i.u)), need: [], src: 'me' });
         count.changed++;
       } else {
         tx.remove('shop', i.id);
@@ -1015,6 +1123,8 @@ const OPS = {
     const cents = op.cents ?? null;
     if (cents !== null && !(Number.isInteger(cents) && cents >= 0)) fail('bad_input', 'A price is a whole number of cents.');
     const d = needDate(op.d);
+    // the round: a line can be bought in several goes
+    if (item) startOnce(tx, `buy:${item.id}:${Object.values(tx.state.buys).filter(b => b.itemId === item.id).length}`);
     let buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
     if (item) settleItem(tx, item, food, q, u);
     const lot = op.stock ? addStock(tx, food, name, op, { ...op.stock, bought: d }) : null;
@@ -1037,7 +1147,10 @@ const OPS = {
     const old = tx.state.profile;
     // the time of a backup is no answer: it must not make old answers look newer than those of another device
     const answers = Object.keys(profile).some(k => k !== 'backupAt');
-    const next = { ...old, ...profile, ...(answers && { up: tx.now }) };
+    const up = Math.max(tx.now, (old.up || 0) + 1);
+    const times = Object.fromEntries(Object.keys(old).filter(k => !['up', 'f', 'backupAt'].includes(k)).map(k => [k, get(old.f, k) || old.up || 0]));
+    for (const k of Object.keys(profile)) if (k !== 'backupAt') times[k] = up;
+    const next = { ...old, ...profile, ...(answers && { up, f: times }) };
     if (profile.targets) {
       // only typed targets exist: null removes one
       next.targets = { ...old.targets, ...profile.targets };
@@ -1045,6 +1158,100 @@ const OPS = {
     }
     tx.state.profile = next;
     return {};
+  },
+  /* ---------- water: one record per glass ---------- */
+  'water.add'(tx, { d, ml, glass, at }) {
+    if (!isNum(ml) || ml <= 0 || ml > 5000) fail('bad_quantity', 'Enter an amount from 1 to 5000 ml.');
+    const id = glass ? String(glass) : tx.newId(); // glass: the id it already has in Morrow
+    if (has(tx.state.water, id)) return { id };
+    tx.put('water', { id, d: needDate(d), ml: Math.round(ml), ...(glass && { m: true }), at: at ?? tx.now, up: tx.now });
+    return { id };
+  },
+  'water.edit'(tx, { waterId, ml }) {
+    if (!isNum(ml) || ml <= 0 || ml > 5000) fail('bad_quantity', 'Enter an amount from 1 to 5000 ml.');
+    tx.update('water', need(tx, 'water', waterId), { ml: Math.round(ml) });
+    return { id: waterId };
+  },
+  // m: Morrow's own list has this glass too, so a glass that is missing there was taken back there
+  'water.known'(tx, { ids }) {
+    for (const id of ids) if (has(tx.state.water, id) && !tx.state.water[id].m) tx.update('water', tx.state.water[id], { m: true });
+    return {};
+  },
+  'water.del'(tx, { waterId }) {
+    need(tx, 'water', waterId);
+    tx.remove('water', waterId);
+    return { id: waterId };
+  },
+  /* ---------- the meal plan ----------
+     Morrow's Meal planning owns it. Every device has a copy here: one record per meal (`slot~<day>.<meal>`), per day
+     (`day~<day>`: how each meal is covered, what the calendar says) and per cooking session (`prep~…`). A change made in
+     this app carries `want` until Morrow has taken it over; Morrow never overwrites it before. */
+  'plan.sync'(tx, { rows, from, to }) {
+    const now = new Set();
+    let n = 0;
+    for (const row of rows) {
+      const old = get(tx.state.plan, row.id);
+      now.add(row.id);
+      if (old) {
+        const { at, up, want, ...was } = old;
+        if (plain(was) === plain(row) ? !want : want && !sameMeal(was, row)) continue;
+        n++;
+        tx.put('plan', { ...row, at, up: Math.max(tx.now, up + 1) });
+      } else { n++; tx.put('plan', { ...row, at: tx.now, up: tx.now }); }
+    }
+    for (const r of Object.values(tx.state.plan)) {
+      if (now.has(r.id) || r.d < from || r.d > to || (r.want && r.kind !== 'empty')) continue;
+      tx.remove('plan', r.id);
+      n++;
+    }
+    return { changed: n };
+  },
+  // kind: cook, left (a portion of `batch`), quick, takeaway, out, none (skipped) or empty
+  'plan.set'(tx, op) {
+    const d = needDate(op.d), m = meal(op.meal), id = `slot~${d}.${m}`;
+    if (!PLAN_KINDS.includes(op.kind)) fail('bad_input', 'Unknown kind of meal.');
+    const recipe = op.recipeId ? need(tx, 'recipes', op.recipeId) : null;
+    if (op.kind === 'cook' && !recipe) fail('bad_input', 'A recipe is needed.');
+    const old = get(tx.state.plan, id);
+    const row = {
+      id, d, meal: m, slot: `${d}.${m}`, kind: op.kind, name: recipe ? recipe.name : text(op.name), recipeId: recipe ? recipe.id : null,
+      portions: op.portions ? positive(op.portions) : null, batch: op.batch || (op.kind === 'cook' ? `kn-${d}-${m}-${op.id}`.replace(/[^\w-]/g, '-') : null),
+      cook: op.kind === 'cook' ? d : op.cook || null, ...(op.t && { t: op.t }), want: true
+    };
+    tx.put('plan', { ...row, at: old ? old.at : tx.now, up: Math.max(tx.now, (old?.up || 0) + 1) });
+    if (old && old.recipeId !== row.recipeId) releaseNeeds(tx, old);
+    return { id };
+  },
+  'plan.move'(tx, { from, to }) {
+    const a = need(tx, 'plan', 'slot~' + from), [d, m] = String(to).split('.');
+    const b = get(tx.state.plan, 'slot~' + to), t = { d: needDate(d), meal: meal(m) };
+    const put = (r, id, where, slot) => tx.put('plan', { ...r, id, ...where, slot, want: true, ...(r.kind === 'cook' && { cook: where.d }), up: Math.max(tx.now, r.up + 1, (get(tx.state.plan, id)?.up || 0) + 1) });
+    put(a, 'slot~' + to, t, to);
+    put(b || { kind: 'empty', name: '', recipeId: null, portions: null, batch: null, cook: null, at: tx.now, up: tx.now }, 'slot~' + from, { d: a.d, meal: a.meal }, from);
+    return { id: 'slot~' + to };
+  },
+  /* ---------- photographs ----------
+     Only what a picture is and where it lies. The picture itself is in the storage of the device and in the user's Drive.
+     A cover has the id `cover:<recipe>`, so a recipe has one; `v` names the content, `file` the file in Drive. */
+  'media.set'(tx, { media }) {
+    if (!MEDIA_KINDS.includes(media?.kind) || !text(media.v)) fail('bad_input', 'Unknown kind of picture.');
+    const id = ['cover', 'product'].includes(media.kind) ? `${media.kind}:${media.ref}` : media.id || tx.newId();
+    const old = get(tx.state.media, id);
+    const row = { id, kind: media.kind, ref: media.ref || null, v: media.v, name: text(media.name), type: media.type || 'image/webp', w: media.w || null, h: media.h || null, d: media.d || tx.today, ...(media.meal && { meal: media.meal }), ...(media.slot && { slot: media.slot }), file: old?.v === media.v ? old.file : null };
+    tx.put('media', { ...row, at: old ? old.at : tx.now, up: Math.max(tx.now, (old?.up || 0) + 1) });
+    return { id };
+  },
+  'media.sent'(tx, { mediaId, v, file }) {
+    const m = get(tx.state.media, mediaId);
+    // replaced or removed while it was on its way
+    if (!m || m.v !== v || m.file === file) return {};
+    tx.update('media', m, { file });
+    return { id: m.id };
+  },
+  'media.del'(tx, { mediaId }) {
+    need(tx, 'media', mediaId);
+    tx.remove('media', mediaId);
+    return { id: mediaId };
   },
   'hint.dismiss'(tx, { key, until }) {
     if (!text(key)) fail('bad_input', 'A hint key is needed.');
@@ -1333,6 +1540,9 @@ const VALID = {
     (r.pack === undefined || typeof r.pack === 'boolean') && (r.shops === undefined || isObj(r.shops)) &&
     (r.one === null || (isObj(r.one) && isNum(r.one.q) && r.one.q > 0 && ['g', 'ml', 'pc'].includes(r.one.u))),
   hints: () => true,
+  water: r => isYmd(r.d) && isNum(r.ml) && r.ml > 0,
+  plan: r => isYmd(r.d) && isStr(r.kind),
+  media: r => isStr(r.kind) && strOrNull(r.ref) && strOrNull(r.file),
   moves: r => isStr(r.lotId) && isNum(r.q) && WHY.includes(r.why)
 };
 
@@ -1340,8 +1550,8 @@ function checkFile(file) {
   const bad = () => fail('bad_input', 'This is not a valid Morrow Table backup.');
   if (isStr(file)) { try { file = JSON.parse(file); } catch { bad(); } }
   if (!isObj(file) || file.app !== 'KogsNutrition' || file.v !== 1 || !isObj(file.state)) bad();
-  // backups made before receipts existed have no marks
-  const s = { ...file.state, marks: file.state.marks === undefined ? {} : file.state.marks };
+  const s = { ...file.state };
+  for (const name of LATER) if (s[name] === undefined) s[name] = {};
   for (const [name, valid] of Object.entries(VALID)) {
     if (!isObj(s[name])) bad();
     for (const [id, r] of Object.entries(s[name])) {
@@ -1383,7 +1593,27 @@ function repairStock(merged) {
   return fixed;
 }
 
-function mergeData(state, file) {
+// Each answer has its own time in `f`; answers saved by an older version all count from `up`.
+function mergeProfile(mine, theirs) {
+  const when = (p, k) => {
+    if (k === 'backupAt') return p[k] || 0;
+    return p.f && (p.up || 0) <= Math.max(0, ...Object.values(p.f)) ? get(p.f, k) || 0 : p.up || 0;
+  };
+  const out = {}, f = {};
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    if (k === 'up' || k === 'f') continue;
+    const [a, b] = [when(mine, k), when(theirs, k)];
+    const from = !has(theirs, k) ? mine : !has(mine, k) ? theirs : later(mine[k], a, theirs[k], b) ? mine : theirs;
+    out[k] = from[k];
+    if (k !== 'backupAt') f[k] = Math.max(a, b);
+  }
+  const up = Math.max(mine.up || 0, theirs.up || 0);
+  if (up) out.up = up;
+  if (mine.f || theirs.f) out.f = f;
+  return out;
+}
+
+function mergeData(state, file, piece = false) {
   const other = checkFile(file);
   const merged = { ...state, tomb: { ...state.tomb }, moves: { ...state.moves } };
   const counts = { added: 0, changed: 0, removed: 0 };
@@ -1394,8 +1624,15 @@ function mergeData(state, file) {
     const table = { ...state[name] };
     for (const [id, theirs] of Object.entries(other[name])) {
       const mine = get(table, id);
-      if (deleted(theirs) || (mine && theirs.up <= mine.up)) continue;
-      table[id] = theirs;
+      if (deleted(theirs) || theirs === mine) continue;
+      if (mine && name === 'shop') {
+        const both = mergeLine(mine, theirs);
+        if (plain(both) === plain(withStamps(mine))) continue;
+        table[id] = both;
+      } else {
+        if (mine && (theirs.up < mine.up || (theirs.up === mine.up && !(plain(theirs) > plain(mine))))) continue;
+        table[id] = theirs;
+      }
       counts[mine ? 'changed' : 'added']++;
     }
     for (const r of Object.values(table)) {
@@ -1404,6 +1641,7 @@ function mergeData(state, file) {
       if (has(state[name], r.id)) counts.removed++;
     }
     merged[name] = table;
+    if (name === 'shop' && Object.keys(other.shop).length) foldLines(merged);
   }
 
   const touched = new Set();
@@ -1411,19 +1649,17 @@ function mergeData(state, file) {
     const mine = get(merged.moves, id);
     // the same receipt line, entered on two devices: the later one counts on both
     if (mine && (m.at < mine.at || (m.at === mine.at && m.q <= mine.q))) continue;
-    if (!has(merged.lots, m.lotId)) fail('bad_input', 'The backup has stock changes without their stock.');
+    // one record at a time, the stock itself may come a moment later
+    if (!piece && !has(merged.lots, m.lotId)) fail('bad_input', 'The backup has stock changes without their stock.');
     merged.moves[id] = m;
     touched.add(m.lotId);
   }
-  for (const lotId of repairStock(merged)) touched.add(lotId);
+  const stockChanged = ['moves', 'lots', 'diary'].some(t => Object.keys(other[t]).length) || Object.keys(other.tomb).some(id => has(state.diary, id));
+  if (stockChanged) for (const lotId of repairStock(merged)) touched.add(lotId);
   for (const lotId of touched) if (has(state.lots, lotId) && merged.lots[lotId] === state.lots[lotId]) counts.changed++;
 
-  const newProfile = (other.profile.up || 0) > (state.profile.up || 0);
-  const backupAt = Math.max(other.profile.backupAt || 0, state.profile.backupAt || 0);
-  if (newProfile || backupAt > (state.profile.backupAt || 0)) {
-    merged.profile = { ...(newProfile ? other : state).profile, ...(backupAt && { backupAt }) };
-    counts.changed++;
-  }
+  const profile = mergeProfile(state.profile, other.profile);
+  if (plain(profile) !== plain(state.profile)) { merged.profile = profile; counts.changed++; }
 
   const moved = Object.keys(merged.moves).length !== Object.keys(state.moves).length;
   const buried = Object.entries(merged.tomb).some(([id, ms]) => state.tomb[id] !== ms);
@@ -1431,6 +1667,72 @@ function mergeData(state, file) {
   merged.done = [...new Set([...other.done, ...state.done])].slice(-300);
   merged.rev = state.rev + 1;
   return { state: merged, ...counts };
+}
+
+/* ---------- one record at a time, for the live sync ----------
+   key = "<table>|<id>"; besides the tables there are moves, tomb (a time) and "profile|me". */
+const STORES = [...TABLES, 'moves', 'tomb'];
+function record(state, key) {
+  const i = key.indexOf('|'), table = key.slice(0, i), id = key.slice(i + 1);
+  if (table === 'profile') return state.profile;
+  return get(state[table], id);
+}
+// Equal texts mean equal records, also when only one of them remembers the times of its fields.
+const recordText = (key, r) => plain(key.startsWith('shop|') && r ? withStamps(r) : r) ?? '';
+function recordKeys(state) {
+  const keys = STORES.flatMap(t => Object.keys(state[t] || {}).map(id => `${t}|${id}`));
+  if (Object.keys(state.profile).length) keys.push('profile|me');
+  return keys;
+}
+// What differs between two states; records are replaced and never edited, so comparing them is enough.
+function changedKeys(a, b) {
+  const keys = [];
+  for (const t of STORES) {
+    const x = a[t] || {}, y = b[t] || {};
+    if (x === y) continue;
+    for (const id in y) if (x[id] !== y[id]) keys.push(`${t}|${id}`);
+  }
+  if (a.profile !== b.profile) keys.push('profile|me');
+  return keys;
+}
+// records: [[key, record]]. A record that is not valid is left out, never the whole delivery.
+function joinRecords(state, records) {
+  const part = { profile: {}, done: [] };
+  for (const t of STORES) part[t] = {};
+  for (const [key, r] of records) {
+    const i = key.indexOf('|'), t = key.slice(0, i), id = key.slice(i + 1);
+    if (id === '__proto__') continue;
+    if (t === 'tomb') { if (isNum(r)) part.tomb[id] = r; continue; }
+    if (t === 'profile') { if (isObj(r)) part.profile = r; continue; }
+    if (has(part, t) && isObj(r) && r.id === id && isNum(r.at) && isNum(r.up) && VALID[t]?.(r)) part[t][id] = r;
+  }
+  return mergeData(state, { app: 'KogsNutrition', v: 1, at: 0, state: part }, true).state;
+}
+/* For undo: the state as it is now, but the records of one change as they were before it. */
+function withoutChange(cur, before, after) {
+  const out = { ...cur };
+  for (const t of [...TABLES, 'moves']) {
+    const x = before[t] || {}, y = after[t] || {};
+    if (x === y) continue;
+    const table = { ...cur[t] };
+    for (const id of new Set([...Object.keys(x), ...Object.keys(y)])) {
+      if (x[id] === y[id]) continue;
+      if (x[id]) table[id] = x[id]; else delete table[id];
+    }
+    out[t] = table;
+  }
+  if (before.profile !== after.profile) out.profile = before.profile;
+  return out;
+}
+// a line put back by undo: what differs counts as changed now
+const restamp = (line, cur, up) => (cur ? stamped(cur, { ...Object.fromEntries(SHOP_FIELDS.map(k => [k, line[k]])), q: line.q, u: line.u }, up) : { ...withStamps({ ...line, f: undefined, up }) });
+
+/* ---------- the meal plan and water, as the pages read them ---------- */
+const plan = state => Object.values(state.plan || {}).filter(r => r.meal && r.kind !== 'empty').sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal)));
+const water = (state, d) => { const list = Object.values(state.water || {}).filter(w => w.d === d).sort((a, b) => a.at - b.at); return { list, ml: list.reduce((s, w) => s + w.ml, 0) }; };
+// By hand bought in the days before a receipt and without a price of its own: the receipt line may be this purchase.
+function boughtByHand(state, { foodId, name }, d) {
+  return Object.values(state.buys).filter(b => !b.rid && b.cents === null && b.d <= addDays(d, 3) && b.d >= addDays(d, -3) && sameThing(b, { foodId, name })).sort((a, b) => a.at - b.at);
 }
 
 /* ---------- exchange with KogsKalender ---------- */
@@ -1464,7 +1766,8 @@ const KN = {
   day, days, week,
   scale, recipeN, recipePortion, missing, suggest, shopText, hints,
   ymd, addDays, monday,
-  exportData, mergeData, recipesFromKalender, recipesToKalender,
+  exportData, mergeData, record, recordKeys, recordText, changedKeys, joinRecords, withoutChange, restamp, plain, plan, water, boughtByHand, TABLES,
+  recipesFromKalender, recipesToKalender,
   normName: norm, markId, hasReceipt, standards, standardFor, product
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = KN; else root.KN = KN;

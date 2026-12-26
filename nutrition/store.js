@@ -1,8 +1,8 @@
 // The one place that touches the saved document. Every commit reads it fresh, applies one operation and writes once.
 (function(){'use strict';
 const KEY='kogsnutrition-v1';
-const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','hints','tomb','marks'];
-const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},marks:{},done:[]});
+const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','hints','tomb','marks','water','plan','media'];
+const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},marks:{},water:{},plan:{},media:{},done:[]});
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const listeners=new Set();
 let state=empty(), undo=null, problem=null, memory=null; // memory: the text itself when the browser gives no storage
@@ -38,7 +38,9 @@ function write(next){
 function emit(remote){for(const f of listeners)f(state,remote)} // remote: changed by another tab or device, not by the person here
 function put(prev,next,undoable,remote){
   if(!(next.rev>prev.rev))next={...next,rev:prev.rev+1};
-  write(next);state=next;undo=undoable?{state:prev,rev:next.rev}:null;emit(remote);
+  // what still has to be sent is noted first: should the browser stop between the two, too much is sent, never too little
+  Store.before?.(prev,next,remote);
+  write(next);state=next;if(undoable)undo={before:prev,after:next};else if(!remote)undo=null;emit(remote);
 }
 
 const Store={
@@ -57,11 +59,17 @@ const Store={
     if(next===prev){state=prev;return first}
     put(prev,next,true);return first;
   },
-  canUndo(){return !!undo&&undo.rev===state.rev},
+  // like commit, for what no person did here (the plan that Morrow tells): no undo, no message
+  quiet(ops){
+    const prev=load(),now=Date.now();let next=prev;
+    for(const o of [ops].flat())next=KN.apply(next,o,now).state;
+    if(next!==prev&&KN.changedKeys(prev,next).length)put(prev,next,false,true);else state=prev;
+  },
+  canUndo(){return !!undo},
+  // Takes back what the last change did and nothing else: what other devices changed since stays.
   undo(){
-    const cur=load();
-    if(!undo||undo.rev!==cur.rev){undo=null;state=cur;emit();return false}
-    put(cur,Sync.revert(cur,undo.state,Date.now()),false);return true; // not simply the old state: other devices must understand it
+    const cur=load();if(!undo){state=cur;return false}
+    const {before,after}=undo;put(cur,Sync.revert(cur,KN.withoutChange(cur,before,after),Date.now()),false);return true;
   },
   replace(next){const prev=load();put(prev,next,true)}, // import of a backup
   merge(next){put(load(),next,false,true)}, // from another device; not undoable

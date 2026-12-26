@@ -1,6 +1,7 @@
 // KRG Sync client. No DOM, no storage of its own: everything is handed in, so any KRG app can use it.
 (function(root){'use strict';
-const TABLES=['foods','diary','lots','recipes','shop','buys','hints','marks'];
+const TABLES=['foods','diary','lots','recipes','shop','buys','hints','marks','water','plan','media'];
+const KN=typeof module!=='undefined'&&module.exports?require('./core.js'):root.KN;
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const fail=code=>Object.assign(new Error(code),{code});
 
@@ -65,7 +66,8 @@ function revert(cur,prev,now){
   for(const t of TABLES){
     const table={...tab(prev,t)};
     for(const [id,r] of Object.entries(tab(prev,t)))if(tab(cur,t)[id]!==r&&JSON.stringify(tab(cur,t)[id])!==JSON.stringify(r)){
-      table[id]={...r,up:Math.max(now,(cur.tomb[id]||0)+1,(tab(cur,t)[id]?.up||0)+1)};
+      const up=Math.max(now,(cur.tomb[id]||0)+1,(tab(cur,t)[id]?.up||0)+1);
+      table[id]=t==='shop'?KN.restamp(r,tab(cur,t)[id],up):{...r,up};
       if(has(out.tomb,id))delete out.tomb[id];
     }
     for(const [id,r] of Object.entries(tab(cur,t)))if(!has(tab(prev,t),id)){
@@ -77,7 +79,7 @@ function revert(cur,prev,now){
     const back='undo:'+id+':'+now;
     out.moves[back]={id:back,lotId:m.lotId,q:-m.q,why:'undo',ref:m.ref,at:now,up:now};
   }
-  if(JSON.stringify(cur.profile)!==JSON.stringify(prev.profile))out.profile={...prev.profile,up:Math.max(now,(cur.profile.up||0)+1)};
+  if(JSON.stringify(cur.profile)!==JSON.stringify(prev.profile)){const up=Math.max(now,(cur.profile.up||0)+1),{f,...was}=prev.profile;out.profile={...was,up}}
   return out;
 }
 
