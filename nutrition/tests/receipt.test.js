@@ -247,3 +247,23 @@ test('piece or pack: guessed from the name, corrected once, replaced by a scan, 
   const other = KN.mergeData(empty(), JSON.parse(JSON.stringify(KN.exportData(b.s, 1)))).state;
   assert.deepEqual(other.marks, b.s.marks);
 });
+
+test('a receipt finds what is on the shopping list, by the reader\'s word or by the last word', () => {
+  const b = { s: empty() };
+  step(b, 'shop.add', { items: [{ name: 'Chicken breast', q: 300, u: 'g' }, { name: 'Milch' }, { name: 'Butter' }, { name: 'Spinach', q: 500, u: 'g' }] });
+  const id = n => Object.values(b.s.shop).find(i => i.name === n).id, bill = parse('KN1 ' + JSON.stringify({ kind: 'receipt', store: 'Hofer', d: '2026-12-24', total: 9, items: [
+    { name: 'HUEHNERFILET 250G', count: 1, q: 250, u: 'g', price: 4, want: 'Chicken breast' }, { name: 'BIO MILCH 1L', count: 1, price: 1.5 },
+    { name: 'BUTTERKEKSE', count: 1, price: 1.5 }, { name: 'TK SPINAT 400G', count: 1, q: 400, u: 'g', price: 2, want: 'Spinach' }] }));
+  step(b, 'shop.check', { itemId: id('Chicken breast'), checked: true });
+  const rows = Receipt.propose(b.s, bill);
+  assert.deepEqual(rows.map(r => [r.name, r.itemId]), [['Chicken breast', id('Chicken breast')], ['Milch', id('Milch')], ['BUTTERKEKSE', null], ['Spinach', id('Spinach')]]);
+  add(b, bill);
+  const now = n => b.s.shop[id(n)];
+  // ticked in the shop: done, although the pack was smaller; not ticked: the rest stays
+  assert.deepEqual([now('Chicken breast').bought, now('Milch').bought, now('Butter').bought, now('Spinach').bought, now('Spinach').q], [true, true, false, false, 100]);
+  assert.ok(KN.stock(b.s, today).some(s => s.lot.name === 'Chicken breast'));
+  // the printed name is known from now on, without the reader's word
+  step(b, 'shop.add', { items: [{ name: 'Chicken breast' }] });
+  const next = Receipt.propose(b.s, parse(['SPAR', 'HUEHNERFILET 250G  4,00', 'SUMME 4,00']))[0];
+  assert.deepEqual([next.name, !!next.itemId], ['Chicken breast', true]);
+});

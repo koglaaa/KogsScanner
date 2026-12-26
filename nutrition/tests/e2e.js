@@ -477,7 +477,7 @@ const server=http.createServer((q,r)=>{
       await p.locator('.pane').evaluate(e=>{e.scrollTop=300});const at=await p.locator('.pane').evaluate(e=>e.scrollTop);
       await p.getByRole('checkbox',{name:'Thing 30 is in the basket'}).evaluate(e=>e.click());
       assert.equal(await p.locator('.pane').evaluate(e=>e.scrollTop),at);assert.equal(await top(),y);assert.equal(await p.evaluate(()=>scrollY),0);
-      await p.getByRole('button',{name:'Add prices and dates first'}).click();await p.locator('.sheet').getByRole('button',{name:'Save, next item'}).dblclick();
+      await p.getByRole('button',{name:'Add prices and dates by hand'}).click();await p.locator('.sheet').getByRole('button',{name:'Save, next item'}).dblclick();
       assert.equal(await p.evaluate(()=>Object.keys(Store.state.buys).length),1);await p.keyboard.press('Escape');
       // the list of recipes keeps its place, the recipe that is opened starts at its top
       await p.evaluate(()=>{App.run(Array.from({length:14},(_,i)=>({t:'recipe.save',recipe:{name:'Dish '+i,serves:1,ing:Array.from({length:12},(_,k)=>({n:'Part '+k,q:1,u:'g'}))}})));App.go('#cook')});

@@ -26,6 +26,8 @@ function buyOp(i){
   return{t:'shop.buy',itemId:i.id,name:i.name,foodId:i.foodId||null,q,u,cents:null,store:null,d:App.today(),...(stays(i)&&{stock:{loc:last?.loc||Depts.place(P.deptOf(i)),date:{kind:'unknown',d:null}}})};
 }
 const stays=i=>P.deptOf(i)!=='Household & care'; // soap is bought, but it is not food
+const moveWord=l=>{const n=l.filter(stays).length;return n||!l.length?`Move ${n||''} to Pantry`.replace('  ',' '):`Mark ${l.length} as bought`};
+const move=l=>{const n=l.length,f=l.filter(stays).length;return run(l.map(buyOp),{say:f===n?`${n} bought and moved to your pantry`:f?`${n} bought, ${f} of them moved to your pantry`:`${n} bought`})};
 let ctx=null,main=null;
 function pick(id){sel=sel===id?null:id;for(const b of main.querySelectorAll('.bname')){const on=b.dataset.k==='s-'+sel;b.setAttribute('aria-pressed',String(on));b.parentElement.classList.toggle('on',on)}ctx.replaceChildren(...context());ctx.querySelector('.cbody').scrollTop=0}
 function line(i,days){
@@ -37,13 +39,13 @@ function context(){
   return i&&!i.bought?one(i):basket(open,ticked);
 }
 function basket(open,ticked){
-  const got=Object.values(P.st().shop).filter(i=>i.bought).sort((a,b)=>b.up-a.up),food=ticked.filter(stays),n=ticked.length;
+  const got=Object.values(P.st().shop).filter(i=>i.bought).sort((a,b)=>b.up-a.up),n=ticked.length;
   return[h('div',{class:'phead'},h('h2',null,'In your basket'),n>0&&txt('Untick all',()=>run(ticked.map(i=>({t:'shop.check',itemId:i.id,checked:false})),{say:'Nothing is ticked any more'}),{key:'un'})),
-    h('div',{class:'cbody','data-pane':'basket'},n?h('ul',{class:'blist'},ticked.map(i=>h('li',null,icon('check'),h('b',null,i.name),h('span',null,i.q?P.qty(i.q,i.u):'')))):h('p',{class:'soft'},'Tick what you put in your basket. It stays on the list until you finish the purchase here.'),
+    h('div',{class:'cbody','data-pane':'basket'},n?h('ul',{class:'blist'},ticked.map(i=>h('li',null,icon('check'),h('b',null,i.name),h('span',null,i.q?P.qty(i.q,i.u):'')))):h('p',{class:'soft'},'Tick what you buy. When you are done, move it all with one click or take a photo of the receipt.'),
       got.length>0&&h('section',null,h('h3',null,'Bought already',h('small',null,got.length),txt('Clear',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})),h('ul',{class:'blist old'},got.map(x=>h('li',null,icon('check'),h('b',null,x.name),h('span',null,x.q?P.qty(x.q,x.u):'')))))),
-    h('div',{class:'cfoot'},h('p',null,n?food.length===n?'Ticked items reach your pantry only when you move them.':food.length?`${food.length} ${food.length===1?'goes':'go'} to your pantry, ${n-food.length} household ${P.plural(n-food.length,'item')} will be marked as bought.`:'Household items are only marked as bought.':'Finish the purchase when you are done.'),
-      btn(food.length||!n?food.length?`Move ${food.length} to Pantry`:'Move to Pantry':`Mark ${n} as bought`,()=>run(ticked.map(buyOp),{say:food.length===n?`${n} bought and moved to your pantry`:food.length?`${n} bought, ${food.length} of them moved to your pantry`:`${n} bought`}),'main',{disabled:!n,'data-once':true,key:'mv'}),
-      n>0&&btn('Add prices and dates first',()=>Shopping.record(ticked.map(i=>i.id)),'',{disabled:!n,'data-once':true,key:'rec'}))];
+    h('div',{class:'cfoot'},h('p',null,n?'Finish shopping with one click, or compare your ticks with the receipt.':'Finish shopping here when you are done.'),
+      n>0&&btn(moveWord(ticked),()=>move(ticked),'main',{'data-once':true,key:'mv'}),ReceiptUI.listBtn(!n),
+      n>0&&txt('Add prices and dates by hand',()=>Shopping.record(ticked.map(i=>i.id)),{'data-once':true,key:'rec'}))];
 }
 function one(i){
   const days=daysOf(),x=sums(i,days),u=x.u,r=(k,v,cls='')=>h('div',{class:'fact '+cls},h('dt',null,k),h('dd',null,v));
@@ -67,6 +69,6 @@ window.Buying={
     return{title:'Shopping',stands:true,head:[h('h1',null,'Shopping')],actions:share,
       body:h('div',{class:'wcols'},h('div',{class:'side'},h('div',{class:'bbar'},h('p',{class:'bleft','aria-live':'polite'},h('b',null,left),left?' to buy':open.length?' left, all ticked':' to buy'),h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main'},'Add'))),chips,often,box),ctx)};
   },
-  leave(){filter='all';sel=null}
+  leave(){filter='all';sel=null},buyOp,stays,move,moveWord
 };
 })();

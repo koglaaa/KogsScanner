@@ -662,6 +662,8 @@ mark{background:none;color:inherit;font-weight:700}
   .rbar .searchbar>.in{font-size:.875rem}
   .rbar select.in{font-size:.875rem;padding-left:10px}
   body.stands .rside>.pane{padding-top:2px;padding-bottom:2px}
+  /* the scrollbar stands beside the cards and rows, never on their edge */
+  body.stands :is(.rside,.wcols>.side)>.pane{margin-right:-14px;padding-right:3px}
   .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:12px}
   .rc{position:relative;display:flex}
   .rcard{flex:1;display:flex;flex-direction:column;min-width:0;border-radius:12px;box-shadow:0 0 0 1px var(--line);background:var(--panel);color:inherit;text-decoration:none;overflow:hidden;transition:box-shadow .14s}
@@ -789,3 +791,12 @@ mark{background:none;color:inherit;font-weight:700}
   [data-theme] .ov .phead{min-height:38px;padding-block:3px 2px}.clab,.cday{grid-template-rows:22px repeat(3,20px)}.cgrid{padding-bottom:10px}
   .ftext h2{font-size:1.375rem}
 }
+/* the receipt beside the ticks: only the differences ask for something */
+.agree{display:flex;gap:10px;padding:12px 14px;border-radius:12px;background:var(--green-wash)}.agree .ico{flex:none;color:var(--green-ink);margin-top:1px}
+.agree b,.agree small{display:block}.agree b{font-weight:600}.agree small{margin-top:2px;color:var(--soft)}
+.cmp .row{margin-right:var(--pad);min-height:48px}
+.cmp .still{margin-left:0;padding-left:6px}
+.cmp>h3{font-size:1rem;font-weight:600}.cmp>.note{margin:2px 0 6px}
+/* the message lies over the list, not over the buttons beside it */
+@media(min-width:1000px){[data-theme] body:has(.wcols):not(.sheeton) #toast{right:calc(clamp(290px,28%,360px) + 24px)}}
+

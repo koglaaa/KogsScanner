@@ -39,7 +39,7 @@ function linesFromItems(items) {
 // German joins words, so a household word inside a food name must not count: Sonnenblumenbrot, Schwammerl, Serviettenknödel,
 // Bauernpfandl, Pflastersteine (gingerbread). Flowers are a word that starts or ends with "blumen".
 const NON_FOOD = new RegExp([
-  'sackerl', 'tragetasche', 'papiertasche', 'einkaufstasche', 'pfand(?!l(?:\\b|n))', 'leergut', 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
+  'sackerl', 'trage?tasche', 'obstsack', 'stofftasche', 'papiertasche', 'einkaufstasche', 'pfand(?!l(?:\\b|n))', 'leergut', 'waschmittel', 'spulmittel', 'spuelmittel', 'spülmittel',
   'gutschein', 'toilettenpapier', 'klopapier', '\\bwc\\b', 'küchenrolle', 'kuechenrolle', 'taschentuch', 'taschentüch', 'zahnpasta', 'zahncreme',
   'zahnbürste', 'shampoo', 'duschgel', '\\bseife', 'flüssigseife', '\\bdeo', 'windel', 'batterie', 'müllsack', 'müllbeutel', 'alufolie',
   'frischhaltefolie', 'backpapier', 'serviette(?!n-?kn)', '\\bkerze', 'zeitung', 'zigarette', 'tabak', 'katzen(?!zungen)', 'hunde(?!rt)', 'reiniger',
@@ -398,7 +398,9 @@ function parseKn1(json, today) {
     const count = none(raw.count) ? 1 : num(raw.count, 1, 999);
     if (!Number.isInteger(count)) bad();
     const price = cents(raw.price);
-    return item(name, count, kn1Size(raw.q, raw.u) || sizeIn(name), haul ? null : price);
+    const row = item(name, count, kn1Size(raw.q, raw.u) || sizeIn(name), haul ? null : price);
+    // the thing on the shopping list that the reader took it for, and what one would call it
+    return { ...row, ...(!none(raw.want) && { want: clean(str(raw.want, 200)) }), ...(!none(raw.plain) && { plain: clean(str(raw.plain, 200)) }) };
   });
   const total = haul ? null : cents(data.total);
   const store = none(data.store) ? null : str(data.store, 100);
@@ -442,7 +444,15 @@ function propose(state, parsed) {
   const foodOf = id => (!id ? null : own.call(state.foods, id) ? state.foods[id] : generic.get(id) || null);
   const open = Object.values(state.shop).filter(i => !i.bought);
   const settled = new Set();
-  return parsed.items.map(it => {
+  // exact names go first, so that a guess never takes the item of a sure one
+  const guess = it => {
+    if (it.want) return i => KN.markId(i.name) === KN.markId(it.want);
+    // "BIO MILCH 1L" is the milk on the list: all its words are there, and it ends with the same one
+    const words = s => KN.normName(s).replace(/\d+([.,]\d+)?\s*(kg|g|ml|cl|l|er|x|%)?(?=\s|$)/g, ' ').split(/[^\p{L}]+/u).filter(w => w.length > 2);
+    const have = words(it.name);
+    return i => { const w = words(i.name); return w.length > 0 && w.at(-1) === have.at(-1) && w.every(x => have.includes(x)); };
+  };
+  const rows = parsed.items.map(it => {
     const key = KN.markId(it.name);
     const mark = state.marks && own.call(state.marks, key) ? state.marks[key] : null;
     const food = mark ? foodOf(mark.foodId) : byName.get(key) || null;
@@ -462,6 +472,15 @@ function propose(state, parsed) {
       loc: mark ? mark.loc : it.loc, itemId: wanted ? wanted.id : null, known: !!(mark || food)
     };
   });
+  for (const r of rows) {
+    const i = !r.itemId && !isDeposit(r.printed) && open.filter(x => !settled.has(x.id)).find(guess(r));
+    if (!i) { if (!r.known && r.plain) r.name = r.plain; continue; }
+    settled.add(i.id);
+    r.itemId = i.id;
+    // the pantry calls it what the list and the recipes call it, and the printed name is remembered for the next time
+    if (!r.known) Object.assign(r, { name: i.name, food: foodOf(i.foodId), foodId: foodOf(i.foodId) ? i.foodId : null, listed: true });
+  }
+  return rows;
 }
 
 const Receipt = { linesFromItems, parse, isFood, isDeposit, guessLoc, rid, propose };

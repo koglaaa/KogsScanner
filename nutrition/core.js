@@ -725,7 +725,9 @@ function addRow(tx, row, head) {
   if (head.kind === 'receipt') {
     buyId = tx.create('buys', { name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid }).id;
   }
-  if (item) settleItem(tx, item, food, q, u);
+  // what was ticked in the shop is done, whatever size the pack had; else a smaller purchase leaves the rest
+  if (item?.checked) tx.update('shop', item, { bought: true });
+  else if (item) settleItem(tx, item, food, q, u);
   const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }).id : null;
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
