@@ -60,7 +60,7 @@ function stop(){clearInterval(tick);timers=[];used=[];if(full){full.remove();ful
 
 // ---- which stock goes into which ingredient ----
 // lines: {name, ing (place in the recipe)|null, foodId, lotId, q, u, lots, scanned}
-function plan(r,n){
+function plan(r,n,taken=used){
   const st=P.st(),today=App.today(),lines=[],bare=[];
   KN.scale(r,n).ing.forEach((i,ing)=>{
     if(!i.q){bare.push({n:i.n,ing});return}
@@ -72,7 +72,7 @@ function plan(r,n){
     }
     if(left>.0005)lines.push({name:i.n,ing,foodId:i.foodId,lotId:null,q:+left.toFixed(3),u,lots});
   });
-  for(const u of used)place(lines,u);
+  for(const u of taken)place(lines,u);
   return{lines,bare};
 }
 const put=(list,u)=>{const i=list.findIndex(x=>x.lotId?x.lotId===u.lotId:!u.lotId&&x.foodId===u.foodId);if(i<0)list.push(u);else list[i]=u};
@@ -124,24 +124,41 @@ function howMuch(r,n,f,lots,lines,done,linked){
   },'main'));
 }
 
+// ---- the lines of what was used: amount and stock of each, as the desktop and the phone show them ----
+function lineEditor(lines,changed){
+  const box=h('div',{class:'ings'});
+  const draw=()=>{box.replaceChildren(...lines.map((x,j)=>{
+    const unit=h('span',{class:'uni'},x.u==='pc'?'pc':x.u);
+    const q=input({class:'in num',inputmode:'decimal',value:KN.fmt(x.q,3),'aria-label':`Amount of ${x.name}`,oninput:()=>{x.q=KN.parseNum(q.value);x.bad=x.q===null;q.setAttribute('aria-invalid',x.bad);changed?.()}});
+    const from=h('select',{class:'in','aria-label':`${x.name}: taken from`,onchange:()=>{
+      const l=x.lots.find(s=>s.lot.id===from.value);x.lotId=l?.lot.id||null;
+      if(l){const v=Food.conv(l.food,x.q||0,x.u,l.lot.unit);if(v!==null)x.q=+v.toFixed(3);x.u=l.lot.unit;x.foodId=l.lot.foodId||x.foodId;draw();box.querySelectorAll('select')[j]?.focus()}}},
+      x.lots.map(s=>h('option',{value:s.lot.id},`${P.LOC[s.lot.loc]}, ${P.lotQty(s.q,s.lot)}`)),h('option',{value:''},'Not from the pantry'));
+    from.value=x.lotId||'';
+    return h('div',{class:'ing'},h('b',null,x.name),ib('close','Not used: '+x.name,()=>{lines.splice(j,1);draw()}),h('div',{class:'ingq'},h('div',{class:'qu'},q,unit),from));
+  }));changed?.()};
+  return{el:box,draw};
+}
+// what stands in the way of saving these lines, in words
+function check(lines){
+  if(lines.some(x=>x.bad))return 'One amount is not a number.';
+  const need=new Map();for(const x of lines)if(x.lotId&&x.q)need.set(x.lotId,(need.get(x.lotId)||0)+x.q);
+  for(const [id,q] of need)if(q>KN.lotQty(P.st(),id)+.001){const x=lines.find(x=>x.lotId===id);return `${x.name}: only ${P.qty(KN.lotQty(P.st(),id),x.u)} there.`}
+  return '';
+}
+const usesOf=lines=>lines.filter(x=>x.q>0).map(({name,foodId,lotId,q,u})=>({name,foodId:foodId||null,lotId,q,u}));
+// a food that is not in the recipe
+const addOther=(lines,done)=>Food.pickFood('What else was used?',f=>{const lots=KN.available(P.st(),{foodId:f.id,name:f.name},App.today()).lots;lines.push({name:f.name,foodId:f.id,lotId:null,q:100,u:f.per,lots});done()});
+
 // ---- finish: every line says how much and from where ----
 function finish(r,n,o={}){
   const today=App.today(),sh=sheet({title:'What did you use?',sub:r.name,tall:true}),{lines,bare}=plan(r,n);
-  const box=h('div',{class:'ings'}),inc=h('p',{class:'note'});
+  const inc=h('p',{class:'note'});
   const loose=()=>bare.filter(b=>!lines.some(l=>l.ing===b.ing)).map(b=>b.n);
   const incomplete=()=>{const l=[...new Set(lines.filter(x=>x.q&&KN.nutrients(P.food(x.foodId),x.q,x.u).kcal===null).map(x=>x.name))];
     inc.textContent=[l.length&&P.track()!=='none'?`No values for ${P.list(l)}, so the values of this dish stay incomplete.`:'',loose().length?`Not counted, because the recipe gives no amount: ${P.list(loose())}.`:''].filter(Boolean).join(' ')};
-  const drawLines=()=>{box.replaceChildren(...lines.map((x,j)=>{
-    const unit=h('span',{class:'uni'},x.u==='pc'?'pc':x.u);
-    const q=input({class:'in num',inputmode:'decimal',value:KN.fmt(x.q,3),'aria-label':`Amount of ${x.name}`,oninput:()=>{x.q=KN.parseNum(q.value);x.bad=x.q===null;q.setAttribute('aria-invalid',x.bad);incomplete()}});
-    const from=h('select',{class:'in','aria-label':`${x.name}: taken from`,onchange:()=>{
-      const l=x.lots.find(s=>s.lot.id===from.value);x.lotId=l?.lot.id||null;
-      if(l){const v=Food.conv(l.food,x.q||0,x.u,l.lot.unit);if(v!==null)x.q=+v.toFixed(3);x.u=l.lot.unit;x.foodId=l.lot.foodId||x.foodId;drawLines();box.querySelectorAll('select')[j]?.focus()}}},
-      x.lots.map(s=>h('option',{value:s.lot.id},`${P.LOC[s.lot.loc]}, ${P.lotQty(s.q,s.lot)}`)),h('option',{value:''},'Not from the pantry'));
-    from.value=x.lotId||'';
-    return h('div',{class:'ing'},h('b',null,x.name),ib('close','Not used: '+x.name,()=>{lines.splice(j,1);drawLines()}),h('div',{class:'ingq'},h('div',{class:'qu'},q,unit),from));
-  }));incomplete()};
-  drawLines();
+  const ed=lineEditor(lines,incomplete),box=ed.el;
+  ed.draw();
   const hh=P.num(P.prof().household)||1;
   const others0=Math.max(0,Math.min(hh-1,n-1)),mealNow=o.meal||P.mealNow();
   const made=stepper({value:n,min:1,label:'portions made',onchange:()=>upd()}),me=stepper({value:Math.min(1,n),min:0,label:'eaten by me',onchange:()=>upd()}),ot=stepper({value:others0,min:0,label:'eaten by others',onchange:()=>upd()});
@@ -151,22 +168,20 @@ function finish(r,n,o={}){
   const over=()=>made.value-me.value-ot.value;
   const upd=()=>{const x=over();rest.className='result'+(x<0?' bad':'');rest.textContent=x<0?'More eaten than made.':x?`${P.qty(x,'portion')} left to store`:'Nothing left to store'};upd();
   const count=(t,s)=>h('div',{class:'row'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,t)),s.el));
-  const add=btn('Add another food',()=>Food.pickFood('What else was used?',f=>{const lots=KN.available(P.st(),{foodId:f.id,name:f.name},today).lots;lines.push({name:f.name,foodId:f.id,lotId:null,q:100,u:f.per,lots});drawLines()}));
-  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add,btn([icon('scan'),'Scan another food'],()=>scanUse(r,n,lines,u=>{place(lines,u);drawLines()}))),inc,
+  const add=btn('Add another food',()=>addOther(lines,ed.draw));
+  sh.body(h('div',{class:'stack'},box,h('div',{class:'btns'},add,btn([icon('scan'),'Scan another food'],()=>scanUse(r,n,lines,u=>{place(lines,u);ed.draw()}))),inc,
     h('div',{class:'rows sep'},count('Portions made',made),count('Eaten now by me',me),count('Eaten now by others',ot)),rest,meal.el,loc.el,date.el));
   sh.foot(btn('Save this meal',()=>{
     if(over()<0)return sh.error('More eaten than made. Check the portions.');
-    if(lines.some(x=>x.bad))return sh.error('One amount is not a number.');
     if(!date.ok())return sh.error('Choose the date, or “No date”.');
-    const need=new Map();for(const x of lines)if(x.lotId&&x.q)need.set(x.lotId,(need.get(x.lotId)||0)+x.q);
-    for(const [id,q] of need)if(q>KN.lotQty(P.st(),id)+.001){const x=lines.find(x=>x.lotId===id);return sh.error(`${x.name}: only ${P.qty(KN.lotQty(P.st(),id),x.u)} there.`)}
-    const uses=lines.filter(x=>x.q>0).map(({name,foodId,lotId,q,u})=>({name,foodId:foodId||null,lotId,q,u}));
+    const wrong=check(lines);if(wrong)return sh.error(wrong);
+    const uses=usesOf(lines);
     const op={t:'recipe.cook',recipeId:r.id,portions:made.value,uses,loc:loc.value,date:date.get(),...(me.value&&{eat:{portions:me.value,d:today,meal:meal.value,slot:P.slotFor(today,meal.value,r.id)}})};
     const more=ot.value?[b=>({t:'lot.set',lotId:b.id,q:over(),why:'correct'})]:[];
     if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();window.HOST?.send({op:'cooked',arg:{recipeId:r.id,portions:made.value}});if(o.stay)o.after?.();else go('#cook/'+encodeURIComponent(r.id))}
   },'main'));
 }
 // cooked without the step view: straight to what was used and eaten
-const justCooked=(r,o)=>{stop();finish(r,r.serves,{...o,stay:true})};
-window.Cooking={start,stop,times,justCooked};
+const justCooked=(r,o)=>{stop();if(!App.wide())return PhoneCooking.finish(r,{...o,stay:true});finish(r,r.serves,{...o,stay:true})};
+window.Cooking={start,stop,times,clock,justCooked,plan,put,place,scanUse,lineEditor,check,uses:usesOf,addOther};
 })();

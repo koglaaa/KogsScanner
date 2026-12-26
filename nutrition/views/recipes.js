@@ -71,8 +71,8 @@ function detail(r,portions){
   const n=portions[r.id]??r.serves,x=P.lack(r,n),val=KN.recipeN(P.st(),r),sum=val.perPortion,known=['kcal','protein'].some(k=>sum[k].v!==null),avoid=!KN.suggest(P.st(),App.today(),{}).some(y=>y.recipe.id===r.id);
   const sp=stepper({value:n,label:'portions',onchange:v=>{portions[r.id]=v;App.redraw()}});sp.el.querySelectorAll('button').forEach((b,i)=>b.dataset.k='pn'+i);
   const start=cls=>h('a',{class:'btn main '+cls,href:`#cook/${enc(r.id)}/go`},'Start cooking');
-  const has=!!Pictures.get(r.id),pic=text=>h('label',{class:'mi'},text,h('input',{class:'vh',type:'file',accept:'image/*',onchange:async e=>{const f=e.target.files[0];e.target.closest('details').open=false;e.target.value='';if(f)try{await Views.cook.setPic(r.id,await Pictures.shrink(f))}catch(err){Views.cook.picFail(err)}}}));
-  const more=menu('More for this recipe',[h('a',{class:'mi',href:`#cook/${enc(r.id)}/edit`},'Edit recipe'),mi('Log a portion as eaten',()=>Diary.recipeSheet(r)),pic(has?'Change picture':'Add a picture'),has&&mi('Show the whole picture',()=>App.sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})})),has&&mi('Remove picture',()=>Views.cook.setPic(r.id,null))]);
+  const has=!!Pictures.get(r.id),photo=()=>PhotoSheet.open({kind:'cover',ref:r.id,title:r.name,has});
+  const more=menu('More for this recipe',[h('a',{class:'mi',href:`#cook/${enc(r.id)}/edit`},'Edit recipe'),mi('Log a portion as eaten',()=>Diary.recipeSheet(r)),mi(has?'Change photo':'Add a photo',photo),has&&mi('Show the whole picture',()=>App.sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})}))]);
   const add=()=>run({t:'shop.add',items:P.lackItems(x.todo,[r.name])},{say:`${x.todo.length} on the shopping list`});
   const state=x.todo.length?btn(`Add ${x.todo.length} missing to Shopping`,add,'small',{key:'rl'}):x.list.length?h('a',{class:'rstate',href:'#shopping'},icon('basket'),x.list.length===1?'The missing item is on your list':`All ${x.list.length} missing are on your list`):x.miss.some(m=>m.status==='unknown')?h('span',{class:'rstate soft'},'Please check what is marked'):r.ing.length?h('span',{class:'rstate ok'},icon('check'),'Everything is at home'):null;
   const lacks=new Map(x.list.map(l=>[l.ing,l]));
@@ -93,6 +93,8 @@ function detail(r,portions){
       known?h('dl',{class:'rnut'},P.MACROS.map(k=>h('div',null,h('dd',null,sum[k].v===null?'–':P.nval(k,sum[k].v),k!=='kcal'&&sum[k].v!==null&&h('small',null,' g')),h('dt',null,k==='kcal'?'kcal':P.SHORT[k])))):h('p',{class:'soft'},'Not known yet. Link the ingredients to foods under Edit recipe.')),
     r.steps.length>0&&h('section',null,h('div',{class:'rsec'},h('h3',null,'Steps')),h('ol',{class:'rsteps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
     r.note&&h('section',null,h('div',{class:'rsec'},h('h3',null,'Note')),h('p',null,r.note)));
+  // a picture can also be dropped onto the one that is there
+  PhotoSheet.drop(pane.querySelector('.rpic'),f=>PhotoSheet.keep(f,{kind:'cover',ref:r.id,title:r.name}));
   // the short head appears once the title has left the window
   const stick=()=>{const on=pane.scrollTop>150;if(on!==bar.classList.contains('on')){bar.classList.toggle('on',on);bar.inert=!on}};
   bar.inert=true;pane.addEventListener('scroll',stick,{passive:true});requestAnimationFrame(stick);

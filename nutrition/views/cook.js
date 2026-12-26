@@ -1,18 +1,12 @@
 // Cook: recipes ranked by what is at home, one recipe, and its editor.
 (function(){'use strict';
-const {h,icon,sheet,run,closeAll,Views,go,uid}=App;
-const {btn,txt,ib,row,panel,field,input,choice,stepper,label}=P;
+const {h,icon,run,Views,go}=App;
+const {btn,ib,panel,field,input}=P;
 const enc=encodeURIComponent;
-let maxMin,portions={},draft=null,query='';
+let portions={},draft=null;
 const DRAFT='kogsnutrition-recipe-draft';
 const UNITS=[['g','g'],['kg','kg'],['ml','ml'],['l','l'],['pc','pc'],['pack','pack'],['tbsp','tbsp'],['tsp','tsp']];
 
-const short=r=>r.missing.filter(m=>['none','part'].includes(m.status)).length;
-function stateWord(r){
-  if(!r.missing.length)return '';
-  const n=short(r),u=r.missing.filter(m=>m.status==='unknown').length;
-  return n?`${n} missing`:u?`${u} to check`:'all there';
-}
 // Without a photo a recipe shows what it mainly is. Where no icon fits (poultry, yoghurt) a neutral bowl, never a wrong animal.
 const POULTRY=/chicken|h(u|ü)hn|hendl|\bpute|truthahn|turkey|\bente\b|\bduck\b|gefl(u|ü)gel|poultry/i;
 function mainIcon(r){
@@ -32,92 +26,30 @@ function samples(){
   const have=P.st(),foods=Samples.foods().filter(f=>!have.foods[f.id]),list=Samples.recipes().filter(r=>!have.recipes[r.id]);
   run([...list.map(recipe=>({t:'recipe.save',recipe})),...foods.map(food=>({t:'food.save',food}))],{say:`${list.length} ${P.plural(list.length,'recipe')} added`});
 }
-// ---- pictures: kept apart from the recipe (pictures.js) ----
-const face=(r,alt)=>{const d=Pictures.get(r.id);return d?h('span',{class:'disc pic'},h('img',{src:d,alt,decoding:'async'})):recipeDisc(r)};
+// ---- the picture of a recipe in the editor: it waits in the draft ----
 const PICERR={unreadable:'This picture could not be read. Try another one, best a photo or a JPEG.',full:'The storage of this device is full, so the picture was not saved.',blocked:'This browser does not allow saving pictures.'};
 const picFail=e=>{if(!PICERR[e.code])console.error(e);App.toast(PICERR[e.code]||'That did not work. The picture was not saved.',{ms:7000})};
 // no `capture`: so the iPhone asks whether to take a photo or to choose one
 const picInput=(text,use,key)=>{const i=h('input',{type:'file',accept:'image/*',key,onchange:async()=>{
   const f=i.files[0];i.value='';if(!f)return;const l=i.closest('label');l?.classList.add('busy');
   try{await use(await Pictures.shrink(f))}catch(e){picFail(e)}finally{l?.classList.remove('busy')}}});return h('label',{class:'btn small'},icon('camera'),text,i)};
-async function setPic(id,data){
-  try{const back=await Pictures.set(id,data);
-    App.toast(data?Syncing.on()?'Picture saved. Your other devices get it with sync.':'Picture saved on this device':'Picture removed',{undo:()=>back().then(()=>App.toast('Undone'),picFail)});return true}
-  catch(e){picFail(e);return false}
-}
-function picture(r){
-  const d=Pictures.get(r.id);
-  return h('div',{class:'photo'},d?h('button',{type:'button',class:'whole','aria-label':'Show the whole picture',key:'pic-whole',onclick:()=>sheet({title:r.name,body:h('img',{class:'wholepic',src:Pictures.get(r.id),alt:'Picture of '+r.name})})},h('img',{src:d,alt:'Picture of '+r.name})):recipeDisc(r),
-    h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',x=>setPic(r.id,x),'pic-set'),d&&btn('Remove picture',()=>setPic(r.id,null),'small',{key:'pic-del'})));
-}
-const time=r=>r.total?r.total>=60?`${Math.floor(r.total/60)} h${r.total%60?` ${r.total%60} min`:''}`:`${r.total} min`:null;
-function listPanels(on){
-  const all=Object.values(P.st().recipes);
-  if(!all.length)return {bar:[],box:panel(null,P.empty('No recipes yet. Start with ten high-protein recipes made with products from Hofer, or write your own.',btn('Add 10 sample recipes',samples,'main wide',{key:'samples'}),h('a',{class:'btn',href:'#cook/new'},'Write a recipe'),h('a',{class:'btn',href:'#more/recipes'},'Import recipes from a file')))};
-  const rec=(r,find)=>{const x=r.recipe,by=find&&!find.test(x.name)?x.ing.map(i=>i.n).filter(n=>find.words.some(w=>KN.normName(n).includes(w))).slice(0,3):[],n=KN.recipeN(P.st(),x).perPortion,fit=P.track()!=='none'&&[n.kcal.v!==null&&P.nval('kcal',n.kcal.v)+' kcal',n.protein.v!==null&&Math.round(n.protein.v)+' g protein'].filter(Boolean).join(', '),least=fit&&(P.partial(n.kcal)||P.partial(n.protein));
-    const pic=face(x,'');if(stateWord(r))pic.append(h('span',{class:'tag'},stateWord(r)));
-    return h('a',{class:'card',href:'#cook/'+enc(x.id),key:'r-'+x.id,'aria-current':on===x.id?'page':null},pic,h('b',null,P.mark(x.name,find)),by.length>0&&h('small',null,'with ',by.map((n,i)=>[i?', ':'',P.mark(n,find)])),h('small',null,[time(x)||P.qty(x.serves,'portion'),r.soon?'uses what should go soon':null].filter(Boolean).join(', ')),fit&&h('small',{class:'fit'},least&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],fit))};
-  const ok=KN.suggest(P.st(),App.today(),{}),box=h('div',{class:'stack'}),draw=()=>box.replaceChildren(...results().filter(Boolean));
-  const q=input({type:'search',placeholder:'Search recipes and ingredients','aria-label':'Search recipes and ingredients',value:query,key:'q',oninput:()=>{query=q.value.trim();draw();App.paneTop('recipes')}});
-  const c=choice({label:'Time',hide:true,cls:'tabs onpanel',value:maxMin,options:[[0,'Any time'],[20,'20 min'],[30,'30 min'],[45,'45 min'],[60,'1 hour']],onchange:v=>{maxMin=v;App.paneTop('recipes');App.redraw()}});
-  function results(){
-  const find=query?KN.matcher(query):null,hit=r=>!find||find.test(r.name,...r.ing.map(i=>i.n),...r.tags||[]),fits=ok.filter(r=>hit(r.recipe)),show=fits.filter(r=>!maxMin||r.recipe.total&&r.recipe.total<=maxMin),slow=fits.length-show.length;
-  const out=all.filter(r=>hit(r)&&!ok.some(x=>x.recipe.id===r.id));
-  const any=()=>btn('Show any time',()=>{maxMin=0;App.redraw()},'main');
-  return [show.length?h('div',{class:'cards'},show.map(r=>rec(r,find))):out.length&&!slow?null:panel(null,slow?P.empty(find?`No recipe that matches “${query}” fits this time.`:'No recipe fits this time.',any())
-      :P.empty(`No recipe matches “${query}”.`,btn('Clear the search',()=>{query='';App.redraw();document.querySelector('#main [data-k=q]')?.focus()},'main'),h('a',{class:'btn',href:'#cook/new'},'Write a recipe'))),slow>0&&h('p',{class:'note inset'},`${slow} ${P.plural(slow,'recipe')} longer or without a time`),
-    out.length>0&&panel({title:'Not suggested to you'},out.map(r=>row({title:r.name,sub:'Contains something you avoid',href:'#cook/'+enc(r.id),key:'r-'+r.id})))];
-  }
-  draw();return {bar:[P.search(q),c.el],box};
-}
-const MARK={have:['check','At home'],part:['minus','Not enough'],none:['close','Missing'],unknown:['minus','Not clear']};
-function detail(r){
-  const n=portions[r.id]??r.serves,today=App.today(),miss=KN.missing(P.st(),r,n,today),val=KN.recipeN(P.st(),r).perPortion;
-  // what an earlier tap already put on the list for this recipe is not added a second time
-  const mine=Object.values(P.st().shop).filter(i=>!i.bought&&i.need.includes(r.name)),lack=miss.filter(m=>m.short||m.status==='none').map(m=>{
-    const want=m.short||m.need,food=P.food(m.ing.foodId),on=mine.filter(i=>m.ing.foodId&&i.foodId?i.foodId===m.ing.foodId:KN.normName(i.name)===KN.normName(m.ing.n));
-    if(!on.length)return{ing:m.ing,q:want?.q??null,u:want?.u||'pc'};
-    const sum=want?on.map(i=>i.q==null?null:Food.conv(food,i.q,i.u,want.u)):[null];
-    return{ing:m.ing,u:want?.u||'pc',q:sum.includes(null)?0:Math.max(0,+(want.q-sum.reduce((a,b)=>a+b,0)).toFixed(3))}}),todo=lack.filter(m=>m.q!==0);
-  const sp=stepper({value:n,label:'portions',onchange:v=>{portions[r.id]=v;App.redraw()}});
-  sp.el.querySelectorAll('button').forEach((b,i)=>b.dataset.k='pn'+i);
-  const sub=m=>m.status==='have'?`At home: ${P.qty(m.have.q,m.have.u)}`:m.status==='part'?`At home: ${P.qty(m.have.q,m.have.u)}, ${P.qty(m.short.q,m.short.u)} missing`:m.status==='none'?'Not at home':m.need?'At home, but counted in another unit, please check':'No amount given';
-  const rated=KN.suggest(P.st(),today,{}).find(x=>x.recipe.id===r.id);
-  const avoid=(P.prof().avoid||[]).length;
-  return [
-    panel(null,picture(r),P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
-      h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
-      avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
-      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
-        btn(todo.length?`Put ${todo.length} missing ${P.plural(todo.length,'item')} on the shopping list`:lack.length?`Missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:todo.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:m.q,u:m.u,aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${todo.length} on the shopping list`}),'',{disabled:!todo.length})))),
-    panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
-      return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
-    P.track()!=='none'&&r.ing.length>0&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
-    r.steps.length>0&&panel({title:'Steps'},h('ol',{class:'pbody steps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
-    r.note&&panel({title:'Note'},h('div',{class:'pbody'},h('p',null,r.note)))].filter(Boolean);
-}
+const emptyBook=()=>panel(null,P.empty('No recipes yet. Start with ten high-protein recipes made with products from Hofer, or write your own.',btn('Add 10 sample recipes',samples,'main wide',{key:'samples'}),h('a',{class:'btn',href:'#cook/new'},'Write a recipe'),h('a',{class:'btn',href:'#more/recipes'},'Import recipes from a file')));
 Views.cook={
-  samples,setPic,picFail,disc:recipeDisc,
+  samples,disc:recipeDisc,
   render(id,mode){
-    maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,30,45,60].includes(maxMin))maxMin=[20,30,45,60].find(m=>m>=maxMin)||0;
     if(id==='new'||mode==='edit')return editor(id);
-    const all=P.st().recipes,r=id?all[id]:null;
-    const plus=h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'));
-    const best=()=>KN.suggest(P.st(),App.today(),{maxMin:maxMin||undefined})[0]?.recipe;
-    if(App.wide()&&Object.keys(all).length){
-      return Recipes.render(id,portions,this.kept);
-    }
-    if(!r){
-      const first=id?null:best();
-      return{title:'Cook',actions:[plus],body:h('div',{class:'cols c12'},h('div',{class:'stack'},id?P.warn('This recipe is not in Morrow Table. It may have been deleted. Your other recipes are below.'):null,Object.values(listPanels()).flat()),first&&h('div',{class:'stack onlywide'},detail(first,first.name)))};
-    }
-    return{title:r.name,plain:true,head:[h('a',{class:'ib',href:'#cook','aria-label':'Back to the recipes'},icon('left')),h('h1',null,r.name)],
-      actions:[ib('star',r.fav?'Remove from favourites':'Add to favourites',()=>run({t:'recipe.save',recipe:{...r,fav:!r.fav}}),{key:'fav','aria-pressed':String(r.fav)}),h('a',{class:'txt',href:`#cook/${enc(r.id)}/edit`},'Edit')],
-      body:h('div',{class:'cols c12'},h('div',{class:'stack onlywide'},Object.values(listPanels(r.id)).flat()),h('div',{class:'stack'},detail(r)))};
+    if(!App.wide())return PhoneCook.render(id,portions);
+    if(Object.keys(P.st().recipes).length)return Recipes.render(id,portions,this.kept);
+    return{title:'Cook',actions:[h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'))],
+      body:h('div',{class:'cols c12'},h('div',{class:'stack'},id?P.warn('This recipe is not in Morrow Table. It may have been deleted.'):null,emptyBook()))};
   },
-  enter(id,mode){if(mode==='go'&&P.st().recipes[id])Cooking.start(P.st().recipes[id],portions[id]??P.st().recipes[id].serves);else Cooking.stop()},
+  enter(id,mode){
+    const r=mode==='go'&&P.st().recipes[id];
+    if(!r){Cooking.stop();PhoneCooking.close();return}
+    if(App.wide())Cooking.start(r,portions[id]??r.serves);else PhoneCooking.start(r,portions[id]);
+  },
   update(){if(!document.querySelector('.editor'))App.redraw()},
-  leave(next){Cooking.stop();if(next!=='cook'){query='';Recipes.leave()}}
+  leave(next){Cooking.stop();PhoneCooking.close();PhoneCook.leave();if(next!=='cook')Recipes.leave()}
 };
 
 // ---- editor: the draft survives a trip to the scanner and a reload ----
@@ -154,7 +86,7 @@ function editor(id){
     const d=draft.pic===undefined?Pictures.get(id):draft.pic,set=x=>{draft.pic=x;keep();drawPic()};
     shot.replaceChildren(d?h('img',{src:d,alt:'Picture of the recipe'}):recipeDisc(r),h('div',{class:'picbtns'},picInput(d?'Change picture':'Take or choose a picture',set),d?btn('Remove picture',()=>set(null),'small'):''));
   }
-  drawPic();
+  drawPic();PhotoSheet.drop(shot,f=>Pictures.shrink(f).then(x=>{draft.pic=x;keep();drawPic()},picFail));
   // for which meals Meal planning may take it; other tags stay as they are. Without one it is a lunch or dinner
   const good=h('div',{class:'chips goodfor',role:'group','aria-label':'Good for'},KN.MEALS.map(m=>{
     const on=()=>r.tags.some(t=>t.toLowerCase()===m),b=h('button',{type:'button',class:'btn small chip','aria-pressed':String(on()),onclick:()=>{r.tags=on()?r.tags.filter(t=>t.toLowerCase()!==m):[...r.tags,m];keep();b.setAttribute('aria-pressed',String(on()))}},h('span',null,P.MEAL[m]));return b}));
