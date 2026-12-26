@@ -99,7 +99,7 @@ function line(){
   return when?'Synced '+when:'Connecting…';
 }
 // ---- one word for all of it ----
-const OFFLINE=['offline'],LWHY={login:'the sign-in is no longer valid. Turn live sync off and on again',rules:'your database does not allow it. Its rules are missing or not published',refused:'the database did not accept a change',full:'the storage of this browser is full',app:'live sync needs the installed Morrow app on this computer',allow:'Morrow has to be allowed to reach your database. Click “Try again now” and choose Allow',denied:'Morrow was not allowed to reach your database. Click “Try again now” to change that',config:'the settings are not right'};
+const OFFLINE=['offline'],LWHY={login:'the sign-in is no longer valid. Turn live sync off and on again',rules:'your database does not allow it. Its rules are missing or not published',refused:'the database did not accept a change',full:'the storage of this browser is full',app:'live sync needs the installed Morrow app on this computer',allow:'Morrow has to be allowed to reach your database. Click “Sync now” and choose Allow',denied:'Morrow was not allowed to reach your database. Click “Sync now” to change that',config:'the settings are not right'};
 const pendingText=n=>n?`${n} ${P.plural(n,'change')} ${n===1?'is':'are'} kept here and ${n===1?'goes':'go'} out by ${n===1?'itself':'themselves'}`:'Everything you change is kept here and goes out by itself';
 // {s: off, ok, busy, offline or error, text}
 function state(){
@@ -174,7 +174,7 @@ function livePanel(){
       if(!mail.value.trim()||!pass.value){err.textContent='Enter the email and password of the user you created in Firebase.';mail.focus();return}
       go.disabled=true;if(HOST)await HOST.ask('netAllow').catch(()=>{});
       try{c=await Live.signIn(net,c,mail.value.trim(),pass.value)}
-      catch(x){err.textContent=x.code==='login'?'Email or password is not right.':x.code==='offline'?'Firebase could not be reached. Nothing was changed.':['app','allow','denied'].includes(x.code)?LWHY[x.code][0].toUpperCase()+LWHY[x.code].slice(1)+'.':'Firebase did not accept these settings. '+(x.message||'');go.disabled=false;return}
+      catch(x){err.textContent=x.code==='login'?'Email or password is not right.':x.code==='offline'?'Firebase could not be reached. Nothing was changed.'+(x.say?` (${x.say})`:''):['app','allow','denied'].includes(x.code)?{app:'Live sync needs the installed Morrow app. In a browser or inside Claude it cannot reach your database.',allow:'Morrow has to be allowed to reach your database. Click “Turn on live sync” again and choose Allow.',denied:'Morrow was not allowed to reach your database. Click “Turn on live sync” again to change that.'}[x.code]:'Firebase did not accept these settings. '+(x.message||'');go.disabled=false;return}
       pass.value='';liveOff();put(LIVE,JSON.stringify(c));if(!text(LIVE)){err.textContent='This browser does not allow saving.';go.disabled=false;return}
       document.activeElement?.blur();goLive();App.redraw();toast('Live sync is on')}},
     h('p',null,'A change on one device appears on the others in about a second. It runs in a free Firebase database that belongs to you alone.'),

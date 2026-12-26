@@ -25,7 +25,7 @@ function readConfig(text){
 const ascii=t=>t.replace(/[\u0080-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 const json=t=>{try{return JSON.parse(t)}catch{return null}};
 async function signIn(net,cfg,email,password){
-  const r=await net.send((cfg.api?.auth||API.auth)+'?key='+encodeURIComponent(cfg.apiKey),{method:'POST',type:'application/json',body:JSON.stringify({email,password,returnSecureToken:true})}).catch(()=>{throw fail('offline')});
+  const r=await net.send((cfg.api?.auth||API.auth)+'?key='+encodeURIComponent(cfg.apiKey),{method:'POST',type:'application/json',body:JSON.stringify({email,password,returnSecureToken:true})}).catch(e=>{throw Object.assign(fail(['app','allow','denied'].includes(e?.code)?e.code:'offline'),{say:e?.say||''})});
   const a=json(r.text);
   if(r.status!==200||!a?.refreshToken){const m=a?.error?.message||'';throw fail(/PASSWORD|EMAIL|CREDENTIAL|USER/.test(m)?'login':/KEY/.test(m)?'config':'error',m)}
   return{...cfg,uid:a.localId,email,refresh:a.refreshToken};
