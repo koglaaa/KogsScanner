@@ -92,6 +92,6 @@ window.Buying={
     return{title:'Shopping',stands:true,head:[h('h1',null,'Shopping')],actions:share,
       body:h('div',{class:'wcols'},h('div',{class:'side'},h('div',{class:'bbar'},h('p',{class:'bleft','aria-live':'polite'},h('b',null,left),left?' to buy':open.length?' left, all ticked':' to buy'),h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main'},'Add'))),chips,often,box),ctx)};
   },
-  leave(){filter='all';sel=null;low=null;seen='';clearTimeout(timer);timer=0},buyOp,move,moveWord
+  leave(){filter='all';sel=null;low=null;seen='';clearTimeout(timer);timer=0},buyOp,move,moveWord,daysOf,soonest,word,own,sums
 };
 })();

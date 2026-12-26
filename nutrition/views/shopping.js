@@ -2,7 +2,7 @@
 (function(){'use strict';
 const HOST=window.HOST;
 const {h,icon,sheet,run,closeAll,Views}=App;
-const {btn,txt,ib,row,panel,field,input,choice,amount}=P;
+const {btn,txt,row,panel,field,input,choice,amount}=P;
 
 // "2 l Milch", "Milch 2 l", "3 Zitronen", "Milch"
 function parseLine(t){
@@ -14,7 +14,6 @@ function parseLine(t){
   if(m)return{name:m[1],q:KN.parseNum(m[2]),u:unit(m[3])};
   return{name:t,q:null,u:null};
 }
-const weekMoney=()=>{const w=KN.week(P.st(),KN.monday(App.today())),b=P.num(P.prof().budget);return `${P.eur(w.spentCents)}${b?' of '+P.eur(b*100):''} spent this week`};
 // a department chosen before for the same name; otherwise the list guesses from the name
 const aisleOf=n=>{const k=n.toLowerCase(),old=Object.values(P.st().shop).find(i=>i.name.toLowerCase()===k&&i.aisle);return old?.aisle||KN.searchLocal(P.st(),n,1).find(f=>f.name.toLowerCase()===k)?.aisle||''};
 
@@ -23,22 +22,17 @@ Views.shopping={
     const all=Object.values(P.st().shop).sort((a,b)=>a.at-b.at),open=all.filter(i=>!i.bought),got=all.filter(i=>i.bought),ticked=open.filter(i=>i.checked);
     const q=input({placeholder:'Add an item, for example “2 l milk”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;const typed=q.value;q.value='';if(!run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'}))q.value=typed};
-    const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
-      h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),window.HOST?btn(Buying.moveWord(ticked),()=>Buying.move(ticked),'small',{'data-once':true,disabled:!ticked.length,key:'mv'}):btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{'data-once':true,disabled:!ticked.length,key:'rec'})),window.HOST?.photos&&ReceiptUI.listBtn(false)));
     // a meal plan that is not saved yet: to look at, not on the list
     const dr=HOST?.more.draft,draft=dr?.items?.length&&panel({title:`From your draft, ${dr.label}`,action:txt('Open the plan',()=>HOST.send({op:'open',arg:'meals'}),{key:'dr-open'})},
       h('p',{class:'note dnote'},`${dr.items.length} ${P.plural(dr.items.length,'ingredient')}, not on your list yet. They come here when you save the plan.`),dr.items.map(x=>h('div',{class:'row draftrow'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,x.name),x.need?.length?h('small',null,'For '+P.list(x.need)):null),x.q?P.qfig(x.q,x.u):null))));
-    if(App.wide())return Buying.render({open,q,add,draft,share:share(open),often:standards(open,true),emptyText:emptyText(dr)});
-    const groups=byDept(open).map(([d,l])=>panel({title:d||'Other',lead:P.deptDisc(d)},l.map(item)));
-    const bought=got.length>0&&panel({title:'Bought',action:clearBtn()},got.map(boughtRow));
-    return{title:'Shopping',actions:share(open),
-      body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty(emptyText(dr))),!groups.length&&bought,draft))};
+    if(!App.wide())return PhoneShopping.render({draft,emptyText:emptyText(dr)});
+    return Buying.render({open,q,add,draft,share:share(open),often:standards(open,true),emptyText:emptyText(dr)});
   },
-  leave(){Buying.leave()}};
-const byDept=list=>{const by=new Map();for(const i of list){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}return[...by].sort((a,b)=>Depts.order(a[0],b[0]))};
+  // on the phone a change updates the rows where they are; nothing is built again
+  update(){if(!App.wide()&&PhoneShopping.update())return;PhoneShopping.leave();App.redraw()},
+  enter(){if(!App.wide())PhoneShopping.enter()},
+  leave(){Buying.leave();PhoneShopping.leave()}};
 const share=open=>[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean);
-const clearBtn=()=>txt('Clear these',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'});
-const boughtRow=i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true});
 const emptyText=dr=>dr?.items?.length?'Nothing is on your list yet. What your draft needs stands below.':'The list is empty. Type something above, or open a recipe and put what is missing on the list.';
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
 function standards(open,flat){
@@ -48,11 +42,6 @@ function standards(open,flat){
     return h('button',{type:'button',class:'btn small chip','aria-pressed':String(!!on),key:'c-'+x.key,onclick:()=>on?run({t:'shop.del',itemId:on.id},{say:name+' removed'})
       :run({t:'shop.add',items:[{name,foodId:x.foodId||null,q:x.one?.q??1,u:x.one?.u||'pc',aisle:x.aisle||'',need:[],src:'me'}]},{say:name+' added'})},icon(on?'check':'plus'),h('span',null,name))}));
   return flat?h('div',{class:'often'},h('b',null,'You often buy'),chips):panel({title:'You often buy'},chips);
-}
-function item(i){
-  const t=h('input',{type:'checkbox',checked:i.checked,'aria-label':i.name,key:'t-'+i.id,onchange:()=>run({t:'shop.check',itemId:i.id,checked:t.checked},{})});
-  return h('div',{class:'row'+(i.checked?' done':'')},h('label',{class:'tick'},t),
-    h('button',{type:'button',class:'tap flush',key:'s-'+i.id,'aria-label':'Change '+i.name,onclick:()=>itemSheet(i.id)},h('span',{class:'rt'},h('b',null,i.name),i.need.length?h('small',null,'For '+P.list(i.need)):null),i.q?P.qfig(i.q,i.u):null));
 }
 const unitList=(f,u)=>{const l=f?P.unitsFor(f,{stock:true}):P.unitsFor(null);return l.some(x=>x[0]===u)||!u?l:[...l,[u,u]]};
 function itemSheet(id){
@@ -100,5 +89,5 @@ function record(ids){
   }
   show();
 }
-window.Shopping={parseLine,record,itemSheet};
+window.Shopping={parseLine,record,itemSheet,aisleOf,standards};
 })();

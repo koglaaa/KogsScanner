@@ -75,7 +75,7 @@ function overview(all){
 }
 
 window.Stock={
-  show:v=>{filter=v;loc='';dept=''},
+  show:v=>{filter=v;loc='';dept=''},data,urgent,
   render(){
     const all=data(),deps=[...new Set(all.map(s=>s.dep))].sort((a,b)=>a==='Cooked'?-1:b==='Cooked'?1:Depts.order(a,b));if(!deps.includes(dept))dept='';if(sel&&!all.some(s=>s.lot.id===sel))sel=null;
     listEl=h('div',{class:'pane slist','data-pane':'pantry',role:'rowgroup'});const draw=()=>{listEl.replaceChildren(...rows());App.paneTop('pantry')};

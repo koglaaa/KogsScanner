@@ -1524,6 +1524,55 @@ function hints(state, today) {
   return out.filter(h => !hidden(h.key)).slice(0, 4);
 }
 
+/* ---------- what is typed into the shopping list ---------- */
+
+// German and English words for an amount, as they stand beside a number. Values are what the list keeps.
+const SAID = {
+  kg: 'kg', kilo: 'kg', kilos: 'kg', kilogramm: 'kg', kilogram: 'kg', g: 'g', gr: 'g', gramm: 'g', gram: 'g', grams: 'g', dag: 'dag', deka: 'dag',
+  l: 'l', ltr: 'l', liter: 'l', liters: 'l', litre: 'l', litres: 'l', ml: 'ml', cl: 'cl', dl: 'dl',
+  stk: 'pc', 'stück': 'pc', stueck: 'pc', pc: 'pc', pcs: 'pc', piece: 'pc', pieces: 'pc', flasche: 'pc', flaschen: 'pc', bottle: 'pc', bottles: 'pc',
+  pack: 'pack', packs: 'pack', packet: 'pack', packets: 'pack', packung: 'pack', packungen: 'pack', pkg: 'pack', pck: 'pack', 'päckchen': 'pack', paket: 'pack', pakete: 'pack',
+  beutel: 'pack', sackerl: 'pack', netz: 'pack', bag: 'pack', bags: 'pack', becher: 'pack', glas: 'pack', 'gläser': 'pack', jar: 'pack', jars: 'pack', box: 'pack', boxes: 'pack',
+  el: 'tbsp', tbsp: 'tbsp', tl: 'tsp', tsp: 'tsp', ...Object.fromEntries(Object.keys(COUNTED).map(k => [k, COUNTED[k]]))
+};
+const NUM = '(\\d+\\s*/\\s*\\d+|\\d+(?:[.,]\\d+)?|½)';
+const UNITS = '(' + Object.keys(SAID).sort((a, b) => b.length - a.length).join('|') + ')\\.?(?=\\s|$)';
+const AMOUNT_FIRST = new RegExp(`^${NUM}\\s*${UNITS}\\s*(?:of\\s+)?(.*)$`, 'i');
+const TIMES_FIRST = new RegExp(`^${NUM}\\s*(?:×|x(?=\\s))\\s*(.+)$`, 'i');
+const COUNT_FIRST = new RegExp(`^${NUM}\\s+(.+)$`);
+const AMOUNT_LAST = new RegExp(`^(.+?)[\\s:]+${NUM}\\s*${UNITS}$`, 'i');
+const TIMES_LAST = new RegExp(`^(.+?)\\s+(?:[x×]\\s*${NUM}|${NUM}\\s*[x×])$`, 'i');
+const said = s => (s === '½' ? 0.5 : parseNum(s));
+
+function parseItem(line) {
+  let t = String(line ?? '').replace(/\s+/g, ' ').trim().replace(/^[-*•]\s*/, '');
+  // "2 x 500 g Mehl" is 1000 g of it
+  const pack = t.match(/^(\d+)\s*[x×*]\s*(?=\d)/i);
+  if (pack) t = t.slice(pack[0].length);
+  const times = pack ? Number(pack[1]) : 1;
+  const done = (name, q, u) => (q > 0 ? { name: name.trim(), q: r3(q * times), u: anyUnit(u) } : null);
+  let m, x = null;
+  if ((m = t.match(AMOUNT_FIRST))) x = done(m[3], said(m[1]), SAID[m[2].toLowerCase()]);
+  else if ((m = t.match(TIMES_FIRST) || t.match(COUNT_FIRST))) x = done(m[2], said(m[1]), 'pc');
+  else if ((m = t.match(AMOUNT_LAST))) x = done(m[1], said(m[2]), SAID[m[3].toLowerCase()]);
+  else if ((m = t.match(TIMES_LAST))) x = done(m[1], said(m[2] || m[3]), 'pc');
+  x ||= { name: t, q: null, u: null };
+  // a word typed all in small letters begins with a capital on the list
+  if (/^\p{Ll}+(?=[\s-]|$)/u.test(x.name)) x.name = x.name[0].toUpperCase() + x.name.slice(1);
+  return x;
+}
+// Several things at once, one a line or with commas between them; the comma of "1,5 l" is not such a comma.
+function parseItems(input) {
+  const out = [];
+  for (const piece of String(input ?? '').split(/[\n;]+|(?<!\d),|,(?!\d)/)) {
+    if (!piece.trim()) continue;
+    const x = parseItem(piece), last = out[out.length - 1];
+    if (x.name) out.push(x);
+    else if (last && last.q === null) Object.assign(last, { q: x.q, u: x.u }); // "Milch, 2 l"
+  }
+  return out;
+}
+
 /* ---------- backup and merge ---------- */
 
 const exportData = (state, now) => ({ app: 'KogsNutrition', v: 1, at: now, state });
@@ -1774,7 +1823,7 @@ const recipesToKalender = state => Object.fromEntries(Object.values(state.recipe
 
 const KN = {
   NKEYS, MEALS, LOCS, KNError,
-  parseNum, fmt, unit, anyUnit, parseQty, toBase, nutrients, sumN,
+  parseNum, fmt, unit, anyUnit, parseQty, parseItems, toBase, nutrients, sumN,
   checkCode, gtin14, sameCode,
   fromOff, genericFoods, searchLocal, matcher,
   apply, stock, lotQty, available, pickLots,

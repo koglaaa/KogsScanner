@@ -643,3 +643,16 @@ test('units that are only counted stay with their amount: cup, clove and any oth
   const m = KN.missing(s, Object.values(s.recipes)[0], 1, '2026-12-25')[0];
   assert.deepEqual([m.status, m.short], ['none', { q: 1, u: 'cup' }]);
 });
+
+test('quick add of the shopping list: amounts in German and English, several at once', () => {
+  const one = t => KN.parseItems(t).map(x => `${x.name}|${x.q}|${x.u}`).join(';');
+  const cases = {
+    '2l Milch': 'Milch|2|l', '500g Hühnerbrust': 'Hühnerbrust|500|g', '6 Eier': 'Eier|6|pc', '2x Mozzarella': 'Mozzarella|2|pc',
+    '1 Packung Küchenrolle': 'Küchenrolle|1|pack', '300 g salmon': 'Salmon|300|g', 'Milch 2l': 'Milch|2|l', 'Milk, 2 l': 'Milk|2|l',
+    '1,5 l Apfelsaft': 'Apfelsaft|1.5|l', '6 x 1,5 l Wasser': 'Wasser|9|l', 'Mozzarella x3': 'Mozzarella|3|pc', '2 bags of rice': 'Rice|2|pack',
+    '20 dag Schinken': 'Schinken|20|dag', '2 Dosen Tomaten': 'Tomaten|2|can', 'Bread': 'Bread|null|null', '2 lemons': 'Lemons|2|pc',
+    'olive oil': 'Olive oil|null|null', '0 Milk': '0 Milk|null|null', '': ''
+  };
+  for (const [typed, want] of Object.entries(cases)) assert.equal(one(typed), want, typed);
+  assert.equal(one('6 Eier, 2x Mozzarella\nButter;Brot 1 Stk'), 'Eier|6|pc;Mozzarella|2|pc;Butter|null|null;Brot|1|pc');
+});
