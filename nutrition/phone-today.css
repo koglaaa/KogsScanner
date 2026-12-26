@@ -76,6 +76,8 @@
 .pt-miss span,.pt-go span{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;border-radius:16px;font-size:.75rem;font-weight:600;white-space:nowrap}
 .pt-miss span{background:var(--amber-wash);color:var(--amber)}
 .pt-miss .ico{width:14px;height:14px}
+.pt-miss span.on{background:var(--fill);color:var(--soft);gap:3px}
+@media(min-height:800px){.pt-meals .pt-text b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
 .pt-go span{background:var(--green-wash);color:var(--green-ink);font-size:.875rem;padding:0 14px}
 .pt-done{color:var(--green)}
 .pt-done .ico{width:22px;height:22px;stroke-width:2.4}

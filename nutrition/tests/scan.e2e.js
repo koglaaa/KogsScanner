@@ -48,7 +48,7 @@ const SIZES=[[393,670],[375,667],[390,844],[430,932]];
     await step('an unknown product waits and is named in the review; tick on the list',async()=>{
       const p=await open('b',{hash:'#scan'});await p.getByText('Ja! Natürlich Bio Vollmilch 3,6 %').waitFor({timeout:30000});
       await p.evaluate(()=>App.run({t:'shop.add',items:[{name:'Vollmilch',q:1,u:'l'}]}));
-      await b(p,'Number or name').click();await p.getByLabel('Search for a food').fill('5901234123457');await p.keyboard.press('Enter');
+      await b(p,'Type number or name').click();await p.getByLabel('Search for a food').fill('5901234123457');await p.keyboard.press('Enter');
       await p.getByText('Not in Open Food Facts').waitFor();await p.shot('unknown');
       await b(p,'2 scanned, review').click();await p.getByText('1 unknown product (5901234123457) stays here').waitFor();await p.shot('review-unknown');
       await b(p,'Tick on the list').click();await until(async()=>(await vals(p,'shop'))[0].checked,'ticked');

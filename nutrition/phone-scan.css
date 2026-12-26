@@ -20,15 +20,15 @@
 .choice.scn-modes label{flex:1}
 .choice.scn-modes span{display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;padding:0 6px;border:0;border-radius:22px;background:none;color:#fff;font-weight:600;font-size:.875rem;transition:background-color .15s}
 .choice.scn-modes input:checked+span{background:#fff;color:#14361f}
-.scn-dock{flex:none;height:164px;display:flex;flex-direction:column;justify-content:flex-start;gap:8px}
+.scn-dock{flex:none;height:174px;display:flex;flex-direction:column;justify-content:flex-start;gap:8px}
 .scn-dock>.btn{width:100%}
 .scn-dock>.txt{align-self:center}
 .scn-dock .btn{min-height:48px;padding:6px 10px}
 .scn-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .scn-two>.scn-wide,.scn-two>p,.scn-two>.btn:only-child{grid-column:1/-1}
 .scn-say{font-size:.875rem;min-height:56px;padding:4px}
-.scn-slot{height:108px;flex:none}
-.scn-card{height:108px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--lift)}
+.scn-slot{height:118px;flex:none}
+.scn-card{height:118px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--lift)}
 .scn-card .btn{min-height:44px;font-size:.875rem}
 .scn-card .scn-two>p{min-height:44px;display:flex;align-items:center;justify-content:center}
 .scn-hint{justify-content:center;text-align:center;color:var(--soft);padding:12px 20px}
@@ -37,7 +37,8 @@
 .scn-name b,.scn-name small{display:block;overflow-wrap:anywhere}
 .scn-name b{font-weight:600;line-height:1.25}
 .scn-name small{font-size:.8125rem;color:var(--soft);line-height:1.3}
-.scn-card .scn-name b,.scn-card .scn-name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scn-card .scn-name b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.2}
+.scn-card .scn-name small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scn-count{flex:none;display:flex;align-items:center;background:var(--fill);border-radius:22px}
 .scn-count output{min-width:22px;text-align:center;font-weight:700}
 .scn-item{display:flex;align-items:center;gap:4px;min-height:64px;padding:6px 6px 6px var(--pad);border-top:1px solid var(--line)}

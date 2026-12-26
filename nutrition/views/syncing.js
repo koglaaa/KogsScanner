@@ -124,12 +124,12 @@ const mark=()=>{const e=h('button',{type:'button',class:'smark',onclick:details}
 function details(){
   const s=sheet({title:'Sync'}),l=h('p',{class:'statusline',role:'status'},state().text);
   s.body(h('div',{class:'stack'},l,h('p',{class:'photoline'},photoLine())));
-  s.foot(h('div',{class:'btns'},btn('Settings',()=>{s.close();App.go('#more/sync')}),btn('Try again now',()=>again(),'main')));
+  s.foot(h('div',{class:'btns'},btn('Settings',()=>{s.close();App.go('#more/sync')}),btn('Sync now',()=>again(),'main')));
 }
 const again=async()=>{if(HOST)await HOST.ask('netAllow').catch(()=>{});live?.wake();run();Photos.pump()};
 const DWHY={allow:LWHY.allow,denied:LWHY.denied,off:'They stay on this device until Google Drive is connected',script:'Your Google Sheet still has the older script, which cannot take photos. The guide says how to replace it',app:'Google Drive needs the installed Morrow app on this computer',key:'the key is not right',offline:'they go to Google Drive when it can be reached'};
 function photoLine(){
-  const all=Object.keys(Store.state.media||{}).length,{code,waiting}=Photos.state;if(!all)return '';
+  const all=Object.keys(Store.state.media||{}).length,{code,waiting}=Photos.state;if(!all)return 'No photos yet.';
   const what=`${all} ${P.plural(all,'photo')}`;
   return !waiting&&code!=='off'?`${what}, all in your Google Drive`:`${what}, ${waiting} not in Google Drive yet. ${DWHY[code]?DWHY[code][0].toUpperCase()+DWHY[code].slice(1):'They go there by themselves'}.`;
 }
@@ -164,8 +164,8 @@ const bodyOf=(...k)=>h('div',{class:'pbody stack'},...k);
 const p={autocapitalize:'off',autocorrect:'off',spellcheck:'false'};
 function livePanel(){
   if(liveCfg)return panel({title:'Live sync'},bodyOf(h('p',{class:'statusline',role:'status'},state().text),
-    h('p',{class:'soft'},`Signed in as ${liveCfg.email}. Shopping is on your other devices in about a second, everything else a moment later.`),
-    h('div',{class:'btns'},btn('Try again now',again,'main'),btn('Turn off here',()=>{const n=live?.status.pending||0;
+    h('p',{class:'soft'},'Signed in as '+liveCfg.email),
+    h('div',{class:'btns'},btn('Sync now',again),btn('Turn off here',()=>{const n=live?.status.pending||0;
       const s=sheet({title:'Turn off live sync here?'});s.body(h('p',null,(n?`${n} ${P.plural(n,'change')} from this device ${n===1?'has':'have'} not been sent yet. `:'')+'Your data stays on this device and on the others.'));
       s.foot(h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn('Turn off',()=>{liveOff();s.close();App.redraw()},'main')))}))));
   const err=h('p',{class:'bad',role:'alert'}),conf=h('textarea',{class:'in',rows:'4',placeholder:'const firebaseConfig = { … }',...p}),mail=input({type:'email',inputmode:'email',autocomplete:'username',...p}),pass=input({type:'password',autocomplete:'current-password'}),go=h('button',{type:'submit',class:'btn main'},'Turn on live sync');
@@ -181,7 +181,7 @@ function livePanel(){
     h('p',{class:'soft'},'Setting it up once takes about ten minutes. ',h('a',{href:GUIDE,target:'_blank',rel:'noopener'},'Open the guide')),
     field('Firebase configuration',conf,'from your project settings'),field('Email',mail),field('Password',pass,'not kept on this device'),err,h('div',{class:'btns'},go)));
 }
-const drivePanel=()=>panel({title:'Photos'},bodyOf(h('p',{class:'photoline',role:'status'},photoLine()||'No photos yet.'),h('p',{class:'soft'},'Originals go to the folder Morrow in your own Google Drive, through the script of your Google Sheet. It can open only files that it made itself.'),HOST&&driveForm()));
+const drivePanel=()=>panel({title:'Photos'},bodyOf(h('p',{class:'photoline',role:'status'},photoLine()),HOST&&driveForm()));
 // inside Morrow the sheet is read through Morrow, but only its script may write photos: it needs the same address and key as the phone
 function driveForm(){
   const c=parsed(DRIVE);
@@ -198,12 +198,13 @@ function scriptForm(label,done,...top){
 }
 function sheetPanel(){
   if(cfg)return panel({title:'Google Sheet'},bodyOf(h('p',{class:'syncline',role:'status'},line()),h('p',{class:'soft'},liveCfg?'With live sync on, the sheet is your backup and is written every few minutes.':'Changes go out after a moment. While you are shopping, the app looks for changes every eight seconds.'),
-      h('div',{class:'btns'},btn('Sync now',run),!HOST&&btn('Turn off here',()=>{clearTimeout(timer);cfg=client=status=null;put(KEY,null);toast('The sheet is no longer used here. The data stays.');App.redraw()}))));
+      h('div',{class:'btns'},btn(liveCfg?'Update the sheet now':'Sync now',run),!HOST&&btn('Turn off here',()=>{clearTimeout(timer);cfg=client=status=null;put(KEY,null);toast('The sheet is no longer used here. The data stays.');App.redraw()}))));
   if(HOST)return panel({title:'Google Sheet'},bodyOf(h('p',null,'Not connected. Open “More” at the top of this page and choose “Connect a Google Sheet”.')));
   return panel({title:'Google Sheet'},h('div',{class:'pbody'},scriptForm('Connect the sheet',(v,err)=>{cfg={...v,rev:0,at:null};if(!save()){cfg=null;err.textContent='This browser does not allow saving.';return}connect();App.redraw();run()},
     h('p',null,'A backup in a private Google Sheet of your own. It also joins your devices, more slowly than live sync, and it carries your photos to Google Drive.'))));
 }
-const page=()=>Store.isExample?panel(null,P.empty('The example is on. Nothing in it is sent anywhere, and your own data waits unchanged.')):[livePanel(),sheetPanel(),drivePanel(),panel(null,h('div',{class:'pbody prose'},h('p',{class:'holds'},holds()),
+const page=()=>Store.isExample?panel(null,P.empty('The example is on. Nothing in it is sent anywhere, and your own data waits unchanged.')):[livePanel(),sheetPanel(),drivePanel(),h('details',{class:'panel syncmore'},h('summary',null,'How it works'),h('div',{class:'pbody prose'},h('p',{class:'holds'},holds()),
+  h('p',null,'Photos go to the folder Morrow in your own Google Drive, through the script of your Google Sheet. It can open only files that it made itself.'),
   h('p',null,'What is on your devices is joined, never replaced. If the same detail was changed on two devices, the later change counts.'),
   !HOST&&h('p',null,'An iPhone stops websites in the background. What you change without internet goes out when you open the app again. Safari and the Home Screen icon each keep their own data, so connect the one you use.')))];
 window.Syncing={start,waiting,disconnect,line:()=>state().text,page,state,mark,net,again,on:()=>!!cfg||!!liveCfg,

@@ -148,7 +148,7 @@ function edit(x){
 
 // ---- enter a number or a name ----
 function type(){
-  const s=sheet({title:'Number or name',tall:true});
+  const s=sheet({title:'Type number or name',tall:true});
   const c={...ctx,after:()=>{ctx.after?.()}};
   const find=Food.finder({ctx:c,placeholder:'Barcode number or name',pick:f=>Food.openFood(f,c),start:()=>{
     const l=Food.recent(8);
@@ -227,7 +227,7 @@ function dock(){
       :[file('Take photo of the meal','main','image/*',pickOne,{capture:'environment'}),h('div',{class:'scn-two'},file('Choose photo','','image/*',pickOne),btn('Log by name',manual,'',{key:'manual'}))];
   }
   const n=items().length;
-  return[el.card,h('div',{class:'scn-two'},btn('Number or name',type,n?'':'scn-wide',{key:'type'}),!single&&n>0&&btn(`${n} scanned, review`,review,'main',{key:'review'}))];
+  return[el.card,h('div',{class:'scn-two'},btn('Type number or name',type,n?'':'scn-wide',{key:'type'}),!single&&n>0&&btn(`${n} scanned, review`,review,'main',{key:'review'}))];
 }
 function guide(){
   if(mode==='food'&&shot)return[h('img',{src:shot.url,alt:'Your photo of the meal'})];

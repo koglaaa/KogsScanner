@@ -125,21 +125,21 @@ function recipe(r,portions){
   };
   const add=x.todo.length?btn(`Add ${x.todo.length} missing to Shopping`,()=>run({t:'shop.add',items:P.lackItems(x.todo,[r.name])},{say:`${x.todo.length} on the shopping list`}),'wide',{key:'ck-add','data-once':true})
     :x.list.length?h('a',{class:'btn wide',href:'#shopping'},x.list.length===1?'The missing item is on Shopping':`All ${x.list.length} missing are on Shopping`):null;
-  const facts=[r.active&&['Hands-on',time(r.active)],r.total&&['Total',time(r.total)],r.keeps&&['Keeps',`${r.keeps} ${P.plural(r.keeps,'day')}`]].filter(Boolean);
+  const facts=[r.active&&['Hands-on',time(r.active)],r.total&&['Total',time(r.total)],r.keeps&&['Keeps',`${r.keeps} ${P.plural(r.keeps,'day')}`],r.ing.length&&['Ingredients',x.list.length?`${x.list.length} missing`:'All at home']].filter(Boolean);
   return[
     h('div',{class:'ck-mini','aria-hidden':'true'},P.dish(r),h('b',null,r.name)),
     bigPhoto(r),
     h('h2',{class:'ck-name'},r.name),
     facts.length>0&&h('dl',{class:'ck-facts'},facts.map(([k,v])=>h('div',null,h('dt',null,k),h('dd',null,v)))),
     avoid&&P.warn('Contains something on your avoid list.'),
-    h('div',{class:'ck-actions'},h('a',{class:'btn main wide',href:`#cook/${enc(r.id)}/go`,key:'ck-go'},going?`Continue cooking at step ${s.step+1}`:'Start cooking'),
-      h('div',{class:'ck-two'},btn('Assign to plan',()=>toPlan('Assign to plan',r.name,mealOf(r),()=>({kind:'cook',recipeId:r.id,portions:portions[r.id]??r.serves})),'',{key:'ck-plan'}),
-        btn('Log a portion',()=>Diary.recipeSheet(r),'',{key:'ck-log'}))),
     h('section',{class:'panel ck-sec'},h('div',{class:'ck-portions'},h('h3',null,'Portions'),sp.el),
       P.track()==='none'?null:known?h('div',{class:'ck-nut'},h('p',null,P.MACROS.some(k=>P.partial(sum[k]))?'Per portion, at least':val.est?'Per portion, estimate':'Per portion'),P.strip(sum,true)):h('p',{class:'soft ck-nut'},'Nutrition is not known. Link the ingredients to foods under Edit.')),
     h('section',{class:'panel ck-sec'},h('h3',null,'Ingredients'),r.ing.length?h('ul',{class:'ck-ing'},x.miss.map(ing)):h('p',{class:'soft'},'No ingredients entered.'),add),
+    h('div',{class:'ck-two'},btn('Assign to plan',()=>toPlan('Assign to plan',r.name,mealOf(r),()=>({kind:'cook',recipeId:r.id,portions:portions[r.id]??r.serves})),'',{key:'ck-plan'}),
+      btn('Log a portion',()=>Diary.recipeSheet(r),'',{key:'ck-log'})),
     r.steps.length>0&&h('section',{class:'panel ck-sec'},h('h3',null,'Steps'),h('ol',{class:'ck-steps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
-    r.note&&h('section',{class:'panel ck-sec'},h('h3',null,'Note'),h('p',null,r.note))];
+    r.note&&h('section',{class:'panel ck-sec'},h('h3',null,'Note'),h('p',null,r.note)),
+    h('a',{class:'ck-start',href:`#cook/${enc(r.id)}/go`,key:'ck-go'},going?`Continue cooking at step ${s.step+1}`:'Start cooking')];
 }
 // the short head shows once the name has left the screen
 function sticky(){

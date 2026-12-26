@@ -78,7 +78,7 @@ function draw(){
   const tips=!query&&(filter==='all'||filter==='soon')?ideas(here):[];
   if(tips.length&&filter==='soon')out.unshift(useUp(tips));
   if(tips.length&&filter==='all')out.unshift(h('button',{type:'button',class:'panel pp-hint',key:'useup',onclick:()=>pick('soon')},P.disc('dinner','m'),
-    h('span',null,h('b',null,'Use it up'),h('small',null,'Recipes for '+P.list(tips.slice(0,2).map(t=>t.s.lot.name)))),icon('right')));
+    h('span',null,h('b',null,'Use up '+tips[0].s.lot.name),h('small',null,[tips[0].best.recipe.name,tips[0].best.recipe.total&&tips[0].best.recipe.total+' min',tips[0].best.n?tips[0].best.n+' missing':'all at home'].filter(Boolean).join(' · '))),icon('right')));
   const buy=filter==='low'?show.filter(s=>!onList(s)):[];
   if(buy.length>1)out.unshift(btn(`Add ${buy.length} to Shopping`,()=>review(show),'main wide',{key:'review'}));
   page.list.replaceChildren(...out);

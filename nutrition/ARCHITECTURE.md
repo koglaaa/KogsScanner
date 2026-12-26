@@ -4,7 +4,7 @@ Goal: scan a product, see what it is, then log it, put it in the pantry or on th
 Loop: scan → food → diary / pantry / shopping → recipe → cooked portions → diary.
 
 **In scope:** barcode + text lookup, own foods, diary, pantry with dates, recipes, cook mode, leftovers, shopping with purchases, start questionnaire, in-app hints, week figures, backup file with merge.
-**Out of scope here:** week planning and calendar (KogsKalender owns meal slots and cooking blocks), push messages, photo estimates, gym, accounts/servers.
+**Out of scope here:** the calendar (Morrow owns appointments and cooking blocks), push messages, gym, servers of our own.
 
 ## Ground rules
 - Static files, no build step, no framework, no dependency besides the existing `../zxing-*.js`. Plain ES2022, classic scripts, no inline script or `on…=` attributes (page has a strict CSP).
@@ -26,7 +26,8 @@ Loop: scan → food → diary / pantry / shopping → recipe → cooked portions
 | `scan.js` | camera + photo reading, global `Scanner` (taken from `../index.html`) |
 | `app.js`, `views/*.js`, `style.css`, `index.html` | UI |
 | `sw.js`, `manifest.webmanifest` | offline start, home screen |
-| `tests/*.test.js` | `node --test nutrition/tests/*.test.js` ; `tests/e2e.js` = Playwright run with a mocked OFF |
+| `tests/*.test.js` | `node --test nutrition/tests/*.test.js` |
+| `tests/*.e2e.js` | Playwright: `basics` (first questions, backup, PDF receipts, offline, small screens), `today`, `store`, `cook`, `scan` (phone pages), `two` (phone and computer live), `whole` (three complete stories). `devices.js` starts the devices, `live-server.js` stands in for Firebase and Drive |
 
 ## State (one JSON document, key `kogsnutrition-v1`)
 ```
@@ -143,3 +144,16 @@ The groundwork for getting better with every purchase. One record per printed na
 
 ## Logo
 `logo.webp`, `logo-dark.webp` and the icons are made smaller from the supplied Morrow Table files (logo library v3.0). Never redraw them; a new version replaces the files.
+
+## Phone pages, live sync and photos (26.12.2026)
+Below the phone width `views/phone.js` and `views/phone-*.js` draw their own pages (Today, Pantry, Scan, Cook, Shopping, Week); the computer keeps `views/*.js`. Both work on the same records and operations.
+- **Live sync** `live.js`: Firebase Realtime Database over plain `fetch` and server-sent events, no SDK. One record of a table = one entry `u/<uid>/r/<table|id> = {s: server time, j: record as text}`. Settings in localStorage `kogsnutrition-live`, never in the state or a backup file. Setup: `../sync/SETUP.md`.
+- **Way of a change:** `Store` saves and draws first, then the record goes to the outbox (saved on the device, survives a restart), then out. What comes in goes through `KN.mergeRecord`.
+- **Merging is per field.** Foods, purchases, recipes, lots, diary and marks carry times per group of fields; two devices that change different fields of one record both keep their change. Bought amounts on a shopping line are kept per purchase (`g`), so what is open is always the sum minus what was bought. Stock is the sum of moves with fixed ids, so an operation that arrives twice counts once.
+- **Undo** (`KN.restamp`) takes back only the fields that the undone step changed.
+- `KN.repair` puts right what only shows when all pieces have arrived. It runs three seconds after the last delivery, never on a single record.
+- A record that the database refuses is set aside and named on the Sync page; it does not hold up the others.
+- **The sheet** (`sync.js`) stays as backup and as the slow way when live sync is off.
+- **Photos** `photos.js`: the original in IndexedDB until it is in Drive, a small copy in the records' `media`. Upload through `../sync/Code.gs`; the id of the photo makes a repeated upload harmless. A photo deleted in Drive is uploaded again by a device that still has the original.
+- **Inside Morrow** `host.js` passes requests through Morrow, which allows only the addresses of Firebase and the user's script. Meal plan (`plan.js`) and water go both ways; nothing is written before the first data of Morrow has arrived.
+- **Example data** `example.js` lives in memory only: while it is on, nothing is saved or sent.

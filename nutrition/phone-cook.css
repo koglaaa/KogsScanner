@@ -62,7 +62,11 @@
 .ck-name{font:400 1.5rem/1.25 var(--serif);padding:0 4px;overflow-wrap:anywhere}
 .ck-facts{display:flex;flex-wrap:wrap;gap:4px 22px;padding:0 4px}
 .ck-facts dt{font-size:.75rem;color:var(--soft)}.ck-facts dd{font-weight:600}
-.ck-actions{display:grid;gap:8px}
+.ck-start{position:fixed;z-index:19;left:var(--gap);right:var(--gap);max-width:612px;margin-inline:auto;bottom:calc(var(--nav) + var(--sab) + 28px);min-height:52px;display:flex;align-items:center;justify-content:center;padding:0 16px;border-radius:26px;background:var(--green);color:var(--on-green);box-shadow:0 6px 18px #17263340;font-weight:600;text-decoration:none}
+.kbup .ck-start{display:none}
+main:has(.ck-start){padding-bottom:calc(var(--nav) + var(--sab) + 104px)}
+body:has(.ck-start) div#toast{bottom:calc(var(--nav) + var(--sab) + 88px)}
+body.sheeton:has(.ck-start) div#toast{bottom:calc(84px + var(--sab) + var(--kb))}
 .ck-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:8px}
 .ck-sec{padding:14px var(--pad);display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 .ck-sec h3,.ck-done-photo h3{font-size:1rem;font-weight:700}

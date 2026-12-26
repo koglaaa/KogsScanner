@@ -69,7 +69,7 @@ function mealRow(i,cls,key){
   const {d,m,x,state}=i,future=d>App.today(),name=nameOf(i),sub=subOf(i);
   let trail=null;
   if(state==='empty')trail=h('button',{type:'button',class:'pt-trail pt-add',key:key+'-add','aria-label':future?`Plan ${word(m)}`:`Add food to ${word(m)}`,onclick:()=>future?pickRecipe(d,m):Diary.addSheet(d,m)},icon('plus'));
-  else if(state==='missing')trail=h('button',{type:'button',class:'pt-trail pt-miss',key:key+'-miss','aria-label':`${i.need.list.length} ingredients missing for ${name}`,onclick:()=>missingSheet(x)},h('span',null,i.need.todo.length?icon('shopping'):icon('check'),missWord(i.need)));
+  else if(state==='missing')trail=h('button',{type:'button',class:'pt-trail pt-miss',key:key+'-miss','aria-label':`${i.need.list.length} ingredients missing for ${name}${i.need.todo.length?'':', all on your list'}`,onclick:()=>missingSheet(x)},i.need.todo.length?h('span',null,icon('shopping'),missWord(i.need)):h('span',{class:'on',title:'On your list'},icon('shopping'),icon('check')));
   else if(state==='ready')trail=h('a',{class:'pt-trail pt-go',key:key+'-go',href:`#cook/${enc(x.recipeId)}/go`,'aria-label':'Start cooking '+name},h('span',null,'Cook'));
   else if(state==='eaten')trail=h('span',{class:'pt-trail pt-done',role:'img','aria-label':'Eaten'},icon('check'));
   return h('div',{class:`pt-meal s-${state} ${cls||''}`},

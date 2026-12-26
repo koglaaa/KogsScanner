@@ -196,6 +196,7 @@ input::-webkit-date-and-time-value{text-align:left}
 #toast{position:fixed;z-index:40;left:var(--gap);right:var(--gap);bottom:calc(var(--nav) + var(--sab) + 18px);display:flex;justify-content:center;pointer-events:none}
 .sheeton div#toast{bottom:calc(84px + var(--sab) + var(--kb))}
 .toast{pointer-events:auto;display:flex;align-items:center;background:var(--ink);color:var(--ground);border-radius:26px;min-height:52px;max-width:480px;padding:4px 6px 4px 16px;box-shadow:0 6px 24px #0004}
+.syncmore summary{display:flex;align-items:center;min-height:52px;padding:0 var(--pad);font-weight:600;cursor:pointer}
 .toast p{padding:6px 10px 6px 0;font-weight:500}
 .toast button{border:0;background:none;color:inherit;min-height:44px;min-width:64px;padding:0 14px;font-weight:700;text-decoration:underline;text-underline-offset:4px;border-radius:var(--rc)}
 .toast button:focus-visible{outline-color:currentColor;outline-offset:-4px}

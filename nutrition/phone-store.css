@@ -63,10 +63,11 @@ body.sheeton:has(.ps-bar:not([hidden])) div#toast{bottom:calc(84px + var(--sab) 
 .ps-meal .dish{flex:none;width:52px;height:40px;object-fit:cover;border-radius:10px}
 .ps-meal .ico{color:var(--soft);width:20px;height:20px}
 
-.ps-buy{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:4px 10px;padding:8px 0 12px;border-top:1px solid var(--line)}
+.ps-buy{display:grid;grid-template-columns:36px minmax(0,1fr) 98px 82px;align-items:center;gap:6px;padding:6px 0;margin-left:-6px;border-top:1px solid var(--line)}
 .ps-buy:first-child{border-top:0;padding-top:0}
 .ps-buyname b{display:block;font-weight:600;overflow-wrap:anywhere}.ps-buyname small{display:block;font-size:.8125rem;color:var(--soft)}
-.ps-buy>.txt{justify-self:end;margin-right:-10px;color:var(--soft);font-weight:500}
+.ps-back{width:44px;height:44px;margin-left:-4px;padding:0;border:0;background:none;display:grid;place-items:center}
+.ps-back span{width:24px;height:24px;border-radius:6px;background:var(--green);color:var(--on-green);display:grid;place-items:center}.ps-back .ico{width:16px;height:16px;stroke-width:2.6}
 
 /* shopping mode */
 body.ps-inmode{overflow:hidden}

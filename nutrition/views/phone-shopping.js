@@ -169,9 +169,9 @@ function detail(id){
   const i=P.st().shop[id];if(!i)return;
   const days=Buying.daysOf(),x=Buying.sums(i,days),d=P.deptOf(i)||'Other',s=sheet({title:i.name,sub:d});
   const fact=(k,v)=>h('div',null,h('dt',null,k),h('dd',null,v));
-  const mine=i.plan&&i.plan.q!=null&&i.q!=null&&i.u===i.plan.u&&i.q>i.plan.q?P.qty(Math.round((i.q-i.plan.q)*100)/100,i.u):null;
+  const mine=i.plan&&i.plan.q!=null&&i.q!=null&&i.u===i.plan.u&&i.q>i.plan.q?P.qty(Math.round((i.q-i.plan.q)*100)/100,i.u):x.need!=null&&x.homeText==='nothing'&&i.u===x.u&&i.q>x.need?P.qty(Math.round((i.q-x.need)*100)/100,i.u):null;
   s.body(h('div',{class:'stack'},
-    h('dl',{class:'ps-facts'},fact('To buy',amountOf(i)||'As needed'),x.need!=null&&fact('Needed in total',P.qty(x.need,x.u)),mine&&fact('Added by you',mine),fact('At home',x.homeText==='nothing'?'Nothing':x.homeText),fact('Category',d),i.checked&&fact('Basket','Yes')),
+    h('dl',{class:'ps-facts'},fact('To buy',amountOf(i)||'As needed'),x.need!=null&&fact('Needed for meals',P.qty(x.need,x.u)),mine&&fact('Added by you',mine),fact('At home',x.homeText==='nothing'?'Nothing':x.homeText),fact('Category',d),i.checked&&fact('Basket','Yes')),
     h('section',null,h('h3',null,x.dishes.length?'For these meals':'Why it is on the list'),x.dishes.length?h('div',{class:'ps-meals'},x.dishes.map(v=>h(v.r?'a':'div',{class:'ps-meal',href:v.r?'#cook/'+encodeURIComponent(v.r.id):null},v.r&&P.dish(v.r,'s'),
       h('span',null,h('b',null,v.n),h('small',null,[v.d&&Buying.word(v.d),v.q!=null&&P.qty(v.q,x.u)].filter(Boolean).join(' · '))),v.r&&icon('right')))):h('p',{class:'soft'},'You added it yourself.'))));
   s.foot(h('div',{class:'btns'},btn('Remove',()=>{if(run({t:'shop.del',itemId:id},{say:i.name+' removed',sheet:s}))s.close()},'red',{key:'rm'}),btn('Edit',()=>{s.close();Shopping.itemSheet(id)},'main',{key:'edit'})));
@@ -187,18 +187,18 @@ function finish(){
     const l=ticked();shown=ids();if(!l.length)return s.close();
     const rows=l.map(i=>{
       const op=Buying.buyOp(i),v=vals.get(i.id)||vals.set(i.id,{q:KN.fmt(op.q,3),price:''}).get(i.id);
-      const q=numIn(null,unit(op.u),{'aria-label':'Amount of '+i.name,key:'q-'+i.id,oninput:()=>v.q=q.input.value}),p=numIn(null,'€',{'aria-label':'Price of '+i.name,placeholder:'Price',key:'p-'+i.id,oninput:()=>v.price=p.input.value});
+      const q=numIn(null,unit(op.u),{'aria-label':'Amount of '+i.name,key:'q-'+i.id,oninput:()=>v.q=q.input.value}),p=numIn(null,'€',{'aria-label':'Price of '+i.name,placeholder:'0.00',key:'p-'+i.id,oninput:()=>v.price=p.input.value});
       q.input.value=v.q;p.input.value=v.price;
       const listed=i.q&&(op.u!==i.u?'On the list: '+amountOf(i):'');
-      return h('div',{class:'ps-buy'},h('div',{class:'ps-buyname'},h('b',null,i.name),listed&&h('small',null,listed)),
-        h('button',{type:'button',class:'txt',key:'back-'+i.id,'aria-label':`Put ${i.name} back on the list`,onclick:()=>run({t:'shop.check',itemId:i.id,checked:false},{})},'Put back'),q,p);
+      return h('div',{class:'ps-buy'},h('button',{type:'button',class:'ps-back',key:'back-'+i.id,'aria-label':`Put ${i.name} back on the list`,onclick:()=>run({t:'shop.check',itemId:i.id,checked:false},{})},h('span',null,icon('check'))),
+        h('div',{class:'ps-buyname'},h('b',null,i.name),listed&&h('small',null,listed)),q,p);
     });
     const receipt=ReceiptUI.listBtn(false),label=receipt.querySelector('span')||(receipt.tagName==='A'?receipt.lastChild:null);
     if(label&&!/Reading|Finish/.test(label.textContent))label.textContent='Compare with a receipt';
     receipt.classList.add('wide');
     receipt.addEventListener('change',()=>s.close());if(receipt.tagName==='BUTTON')receipt.addEventListener('click',()=>s.close());
     s.title('Finish shopping',`${l.length} ${P.plural(l.length,'item')} in the basket`);
-    s.body(h('div',{class:'stack'},h('p',{class:'note'},'Change an amount if you bought something else. Prices are optional. If you bought less, the rest stays on the list.'),h('div',null,rows),receipt,
+    s.body(h('div',{class:'stack'},h('p',{class:'note'},'Change an amount if you bought something else. If you bought less, the rest stays on the list. Prices are optional.'),h('div',null,rows),receipt,
       h('div',{class:'btns'},txt('Set dates and places one by one',()=>{s.close();Shopping.record(ticked().map(i=>i.id))},{key:'one'}))));
     s.foot(btn(`Move ${l.length} to Pantry`,confirm,'main',{'data-once':true,key:'mv'}));
   }

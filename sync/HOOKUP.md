@@ -1,17 +1,13 @@
 # KRG Sync: hook-up notes
 
-Status 24.12.2026: built into KogsNutrition (More > Sync), off until an address and a key are entered. Tested with made-up data. The client is `../nutrition/sync.js`.
+Notes of 24.12.2026 for the sheet. Since 26.12.2026 it is the slow backup next to live sync (`../nutrition/live.js`), and `Code.gs` version 2 also keeps photos in Drive. Built into KogsNutrition (More > Sync), off until an address and a key are entered. Tested with made-up data. The client is `../nutrition/sync.js`.
 
 Store: one private Google Sheet "KRG Sync", one tab per app (`nutrition`, later `gym`). `Code.gs` is the web app in front of it: key check, lock, revision check. Script access is limited to this one sheet (`@OnlyCurrentDoc`).
 Device copy stays in localStorage, so the apps work offline. Merging is done by the app (`KN.mergeData`), not by the script.
 Tests: `node --test sync.test.js` (runs the real Code.gs against a fake sheet and the real core.js).
 
-## Setup by the owner of the sheet (about 5 minutes, once)
-1. Open the sheet "KRG Sync" > Extensions > Apps Script, replace the text with `Code.gs`, save.
-2. Choose `setup`, press Run, allow access. Google warns that the app isn't verified, because it is your own script: Advanced > Go to project.
-3. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Copy the address ending in /exec.
-4. KogsNutrition > More > Sync, on each device: paste the address and the key from the tab "Key".
-Later script changes: Deploy > Manage deployments > edit > New version (keeps the address).
+## Setup
+See [SETUP.md](SETUP.md): live sync, sheet, Drive, devices.
 
 ## KogsNutrition
 - CSP `connect-src` add `https://script.google.com https://script.googleusercontent.com`; load `sync.js` after `store.js`, add it to the sw.js cache; the service worker must not touch these two hosts.

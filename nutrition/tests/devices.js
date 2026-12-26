@@ -14,8 +14,8 @@ async function world({shots,args=[]}={}){
   const url=`http://localhost:${files.address().port}/nutrition/`,live=await start(),script=google();
   const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream',...args]}),open=[];
   const w={url,live,script,browser,googleDown:false,
-    async device(name,{width=393,height=852,example=false,sync=true,sheet=true,profile={setup:'skip'},hash='#today',dark=false}={}){
-      const phone=width<700,ctx=await browser.newContext({viewport:{width,height},isMobile:phone,hasTouch:phone,deviceScaleFactor:phone?2:1,bypassCSP:true,serviceWorkers:'block',reducedMotion:'reduce',colorScheme:dark?'dark':'light',permissions:['camera','clipboard-read','clipboard-write'],timezoneId:'Europe/Vienna',acceptDownloads:true});
+    async device(name,{width=393,height=852,example=false,sync=true,sheet=true,profile={setup:'skip'},hash='#today',dark=false,sw=false}={}){
+      const phone=width<700,ctx=await browser.newContext({viewport:{width,height},isMobile:phone,hasTouch:phone,deviceScaleFactor:phone?2:1,bypassCSP:true,serviceWorkers:sw?'allow':'block',reducedMotion:'reduce',colorScheme:dark?'dark':'light',permissions:['camera','clipboard-read','clipboard-write'],timezoneId:'Europe/Vienna',acceptDownloads:true});
       await ctx.route(/openfoodfacts\.org/,r=>r.fulfill({status:404,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"status":"failure","hits":[],"result":{"id":"product_not_found"}}'}));
       await ctx.route('https://script.google.com/**',r=>w.googleDown?r.abort():r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(script.post(JSON.parse(r.request().postData())))}));
       const set={};if(example)set['kogsnutrition-example']='on';else{

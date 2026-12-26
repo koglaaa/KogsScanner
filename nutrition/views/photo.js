@@ -55,7 +55,8 @@ function open(o){
   const m=id&&Photos.row(id),pdf=o.kind==='receipt';
   const picture=()=>(id&&Photos.card(id))||(o.kind==='cover'?Photos.cover(o.ref):null);
   const shown=h('div',{class:'ph-shot'});
-  const paint=src=>{shown.replaceChildren(src?h('img',{src,alt:o.title?'Photo of '+o.title:'Your photo'})
+  const drawn=o.kind==='cover'&&Store.state.recipes[o.ref]; // without a photo the drawing that the pages show
+  const paint=src=>{shown.replaceChildren(!src&&drawn?P.dish(drawn):src?h('img',{src,alt:o.title?'Photo of '+o.title:'Your photo'})
     :m?.type==='application/pdf'?h('span',null,icon('receipt'),'PDF file'):h('span',null,icon('camera'),'No photo yet'))};
   paint(picture());
   let off=null;
