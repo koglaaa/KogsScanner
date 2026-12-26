@@ -66,6 +66,21 @@ function card(x,find,on){
     h('small',null,by.length?['with ',by.map((i,k)=>[k?', ':'',P.mark(i,find)])]:[r.total?time(r.total):P.qty(r.serves,'portion'),' · ',x.avoid?h('em',{class:'miss'},'On your avoid list'):n?h('em',{class:'miss'},`${n} missing`):look?'Check at home':h('em',{class:'ok'},'All at home')])),star(r,'cstar','cs-'+r.id));
 }
 
+// ---- delete from the recipe itself: the bin, or Backspace / Delete on the keyboard; one question, and Undo after it ----
+function askDelete(r){
+  const yes=btn('Delete',()=>{
+    const ids=[...document.querySelectorAll('.rcard')].map(a=>a.dataset.k.slice(2)),i=ids.indexOf(r.id),next=ids[i+1]||ids[i-1];
+    s.close();side=null;
+    if(run({t:'recipe.del',recipeId:r.id},{say:r.name+' deleted'}))App.go(next?'#cook/'+enc(next):'#cook');
+  },'red',{'data-yes':''});
+  const s=App.sheet({title:'Delete recipe?',body:h('p',null,`“${r.name}” is removed from your recipes.`),foot:h('div',{class:'btns'},btn('Keep',()=>s.close()),yes),focus:'[data-yes]'});
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Backspace'&&e.key!=='Delete'||e.repeat||e.ctrlKey||e.metaKey||e.altKey||App.sheets||e.target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+  const r=document.querySelector('.rpane')&&P.st().recipes[cur];
+  if(r){e.preventDefault();askDelete(r)}
+});
+
 // ---- one recipe ----
 function detail(r,portions){
   const n=portions[r.id]??r.serves,x=P.lack(r,n),val=KN.recipeN(P.st(),r),sum=val.perPortion,known=['kcal','protein'].some(k=>sum[k].v!==null),avoid=!KN.suggest(P.st(),App.today(),{}).some(y=>y.recipe.id===r.id);
@@ -83,7 +98,7 @@ function detail(r,portions){
   const bar=h('div',{class:'rstick'},h('div',null,P.dish(r,'s'),h('b',null,r.name),start('small')));
   const pane=h('div',{class:'pane rpane','data-pane':'recipe '+r.id},bar,
     h('div',{class:'rtop'},P.dish(r,'rpic','Picture of '+r.name),h('div',{class:'rtext'},
-      h('div',{class:'rhead'},h('h2',null,r.name),star(r,'ib fstar','fav'),more),
+      h('div',{class:'rhead'},h('h2',null,r.name),star(r,'ib fstar','fav'),h('button',{type:'button',class:'ib','aria-label':'Delete recipe',title:'Delete recipe (Backspace)',key:'rdel',onclick:()=>askDelete(r)},icon('bin')),more),
       h('dl',{class:'rfacts'},[[r.total&&r.active&&r.total>r.active?'Total':'Time',r.total?time(r.total):'–'],r.active&&r.total>r.active&&['Hands-on',time(r.active)],r.keeps&&['Keeps',`${r.keeps} ${P.plural(r.keeps,'day')}`]].filter(Boolean).map(([k,v])=>h('div',null,h('dt',null,k),h('dd',null,v)))),
       h('div',{class:'rport'},h('span',null,'Portions'),sp.el),
       h('div',{class:'rgo'},start('')))),

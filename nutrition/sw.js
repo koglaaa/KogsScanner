@@ -1,5 +1,5 @@
 // Offline start: own files network first, cache as the fallback. Open Food Facts and Google are never touched here.
-const VERSION='kogsnutrition-2026-12-26-8';
+const VERSION='kogsnutrition-2026-12-26-9';
 const FILES=['./','index.html','style.css','phone.css','phone-today.css','phone-store.css','phone-cook.css','phone-scan.css','generic-foods.js','departments.js','samples.js','core.js','receipt.js','off.js','sync.js','store.js','live.js','photos.js','plan.js','example.js','dishes.js','scan.js','app.js','boot.js',
   'views/parts.js','views/food.js','views/today.js','views/overview.js','views/scanner.js','views/pantry.js','views/receipt.js','views/recipes.js','views/stock.js','views/buying.js','views/cook.js','views/cooking.js','views/shopping.js','views/week.js','views/setup.js','views/syncing.js','views/more.js','views/phone.js','views/phone-today.js','views/phone-week.js','views/phone-shopping.js','views/phone-pantry.js','views/photo.js','views/phone-cook.js','views/phone-cooking.js','views/phone-scan.js',
   'manifest.webmanifest','icon-180.png','icon-192.png','logo.webp','logo-dark.webp'];
