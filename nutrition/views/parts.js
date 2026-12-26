@@ -203,7 +203,7 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
 }
 
 // the meal of Morrow's plan that this recipe was planned for, when it is not logged yet: "<day>.<meal>"
-const slotFor=(d,meal,recipeId)=>recipeId&&(window.HOST?.plan||[]).find(x=>x.d===d&&x.meal===meal&&x.recipeId===recipeId&&!Object.values(st().diary).some(e=>e.slot===x.slot))?.slot||null;
+const slotFor=(d,meal,recipeId)=>recipeId&&Plan.list().find(x=>x.d===d&&x.meal===meal&&x.recipeId===recipeId&&!Object.values(st().diary).some(e=>e.slot===x.slot))?.slot||null;
 // ---- what a dish needs, against the pantry and the shopping list ----
 // lack: what is missing, one entry an ingredient: {ing, short: {q,u}|null, on: lines of the list for it, todo: what the list does not have yet
 // (0 = all of it is there, null = no amount known), basket: ticked}

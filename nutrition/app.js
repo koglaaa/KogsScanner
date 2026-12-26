@@ -179,6 +179,7 @@ function notice(){
   const text=p==='broken'?'The saved data could not be read. The damaged text was kept on this device and the app started empty. If you have a backup, import it under More.'
     :p==='brokenstuck'?'The saved data could not be read and was left untouched. Nothing you enter now will be kept. Import a backup under More after freeing space.'
     :p==='blocked'?'This browser does not allow saving. What you enter is lost when the page closes. Private browsing may be the reason.':first;
+  if(Store.isExample){const b=h('button',{type:'button',class:'txt',onclick:()=>{localStorage.removeItem('kogsnutrition-example');location.reload()}},'Back to my own data');document.body.classList.add('example');n.hidden=false;if(!n.firstChild)n.append(h('span',null,'Example data'),b);return}
   n.hidden=!text;if(n.textContent!==text)n.textContent=text;
 }
 
@@ -196,9 +197,10 @@ function start(){
   WIDE.addEventListener('change',()=>refresh());
   addEventListener('hashchange',route);
   $('main').addEventListener('focusout',()=>setTimeout(()=>{if(late&&!typing())refresh()},300));
-  if(!loc.hash&&!HOST?.sync&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)swap('#setup');
+  if(!loc.hash&&!HOST?.sync&&!Store.isExample&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)swap('#setup');
   Pictures.on(remote=>{if(view===Views.cook||view===Views.today)refresh(null,remote)});
-  Pictures.start().then(()=>Pictures.tidy(Store.state)).then(Syncing.start);
+  Plan.start?.();
+  Syncing.start();Photos.start().then(Photos.pump);
   notice();route();
   // what is missing for the meals of the week, sent from Meal planning
   HOST?.on('add',m=>{const r=run({t:'shop.add',items:m.items},{});if(r?.ids)HOST.send({op:'added',arg:r.ids.length})});

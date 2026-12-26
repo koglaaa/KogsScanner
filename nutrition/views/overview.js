@@ -71,8 +71,7 @@ function meals(d,day,skip){
 // ---- the week, one column a day ----
 const WORD={eaten:'eaten',planned:'planned',out:'eating out',skip:'skipped',open:'nothing planned',free:'nothing planned'};
 function coverage(d){
-  const c=window.HOST?.more.cover;if(!c)return null;
-  const mon=KN.monday(d),days=Array.from({length:7},(_,i)=>KN.addDays(mon,i)).filter(x=>c[x]);
+  const mon=KN.monday(d),c={},days=Array.from({length:7},(_,i)=>KN.addDays(mon,i)).filter(x=>c[x]=Plan.day(x)?.cover);
   if(days.length<7)return null;
   const today=App.today(),open=days.filter(x=>x>=today).flatMap(x=>c[x].map((s,i)=>s==='open'||s==='free'?P.dayName(x)==='Today'?MAIN[i]:`${P.D(x,{weekday:'short'})} ${MAIN[i]}`:null)).filter(Boolean);
   // what was logged without a plan counts as eaten too
@@ -104,17 +103,17 @@ function detail(d,day){sheet({title:'Nutrition, '+P.dweek(d),body:[P.label([{hea
 
 // ---- water ----
 function water(d){
-  const w=window.HOST?.more.water;if(!w||d!==App.today())return null;
+  if(d>App.today())return null;const w=Plan.water(d);
   const last=w.list.at(-1),pct=Math.min(100,w.ml/w.target*100);
   const add=(ml,text,pic)=>h('button',{type:'button',class:'gl',key:'w-'+ml,onclick:()=>Diary.drink({ml}),'aria-label':`${text}, add ${ml} ml`},pic,h('span',null,h('b',null,text),h('small',null,ml+' ml')));
   return h('section',{class:'panel wat'},h('div',{class:'phead'},h('h2',null,'Water'),h('p',{class:'wfig'},h('b',null,Diary.litre(w.ml)),` of ${Diary.litre(w.target)} L`),txt('Undo',()=>last&&Diary.drink({drop:last.id}),{key:'w-undo',disabled:!last,'aria-label':last?`Undo the last ${last.ml} ml`:'Nothing to undo'})),
     h('div',{class:'wbar',role:'progressbar','aria-label':'Water today','aria-valuemin':'0','aria-valuemax':String(w.target),'aria-valuenow':String(Math.min(w.ml,w.target))},h('i',{style:`width:${pct}%`})),
-    h('div',{class:'gls'},add(250,'Small glass',glass(15,9)),add(500,'Large glass',glass(20,3)),h('button',{type:'button',class:'gl own',key:'w-own',onclick:Diary.waterSheet},h('span',null,h('b',null,'Other'),h('small',null,'Amount, target')))));
+    h('div',{class:'gls'},add(w.glasses[0],'Small glass',glass(15,9)),add(w.glasses[1],'Large glass',glass(20,3)),h('button',{type:'button',class:'gl own',key:'w-own',onclick:Diary.waterSheet},h('span',null,h('b',null,'Other'),h('small',null,'Amount, target')))));
 }
 // another day has no water: what has to be prepared for it stands there
 function prepare(d){
   if(d<=App.today())return null;
-  const list=Diary.planOf(d),cook=list.filter(x=>x.kind==='cook'&&!x.done),heat=list.filter(x=>x.kind==='left'),min=cook.reduce((a,x)=>a+(Diary.recipeOf(x)?.total||0),0),prep=window.HOST?.more.prep;
+  const list=Diary.planOf(d),cook=list.filter(x=>x.kind==='cook'&&!x.done),heat=list.filter(x=>x.kind==='left'),min=cook.reduce((a,x)=>a+(Diary.recipeOf(x)?.total||0),0),prep=Plan.prep();
   return h('section',{class:'panel prep'},h('div',{class:'phead'},h('h2',null,'To prepare'),min>0&&h('p',{class:'soft ptime'},minutes({total:min})+' in total')),
     h('div',{class:'lrows'},cook.map(x=>h('a',{class:'lrow',href:'#cook/'+encodeURIComponent(x.recipeId),key:'pr-'+x.slot},h('b',null,x.name),h('span',null,[P.MEAL[x.meal],minutes(Diary.recipeOf(x))].filter(Boolean).join(', ')))),
       heat.map(x=>h('div',{class:'lrow'},h('b',null,x.name),h('span',null,'Heat up'))),!cook.length&&!heat.length&&h('p',{class:'soft lnone'},'Nothing to cook on this day.'),

@@ -31,7 +31,7 @@ addEventListener('message',e=>{
   if(m.id){const w=waiting.get(m.id);waiting.delete(m.id);if(w)m.ok?w.yes(m.value):w.no(Object.assign(new Error(m.text||m.code||'error'),{code:m.code||'error',say:m.text||''}));return}
   if(m.say==='theme')theme(m.dark);
   else if(m.say==='tabs')tabs(m.on);
-  else if(m.say==='plan'){HOST.plan=plan(m.plan);HOST.more=m.more||{};App.refresh(null,true)}
+  else if(m.say==='plan'){HOST.plan=plan(m.plan);HOST.more=m.more||{};Plan.said();App.refresh(null,true)}
   else if(m.say==='go')App.go(m.hash);
   else if(m.say==='stored'){local.take(m.k,m.v);dispatchEvent(Object.assign(new Event('storage'),{key:m.k}))}
   else heard[m.say]?.(m);
@@ -48,6 +48,6 @@ const run=(text,module)=>new Promise((yes,no)=>{const s=document.createElement('
   if(module){const k='ran'+(++n);window[k]=()=>{delete window[k];yes()};s.textContent+=`\n;window.${k}();`}
   s.onerror=()=>no(new Error('load'));document.head.append(s);if(!module)yes();else setTimeout(()=>no(new Error('load')),20000)});
 const plan=l=>Array.isArray(l)?l.filter(x=>x&&typeof x.name==='string'&&x.name&&typeof x.d==='string'):[];
-window.HOST={plan:plan(boot.plan),more:boot.more||{},ask,send,loc,at,sync:!!boot.sync,photos:!!boot.photos,on:(say,f)=>{heard[say]=f},
+window.HOST={plan:plan(boot.plan),more:boot.more||{},ask,send,loc,at,sync:!!boot.sync,photos:!!boot.photos,example:!!boot.example,on:(say,f)=>{heard[say]=f},
   load:async(name,module)=>{for(const text of await ask('file',name))await run(text,module)}};
 })();

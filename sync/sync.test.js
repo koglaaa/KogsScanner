@@ -1,23 +1,10 @@
 // node --test sync.test.js   (KN_CORE = path of KogsNutrition's core.js). Runs the real Code.gs against a fake sheet.
-const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const test=require('node:test'),assert=require('node:assert/strict'),{server}=require('./fake-google.js');
 const KN=require(process.env.KN_CORE||'../nutrition/core.js'),Sync=require('../nutrition/sync.js');
 const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},done:[]});
 const N={kcal:100,fat:1,sat:null,carb:1,sugar:null,fibre:null,protein:5,salt:0};
 let clock=Date.UTC(2026,11,24,10),n=0;const tick=()=>clock+=1000;
 
-function server(){
-  const tabs={};
-  const sheet=c=>({c,getLastRow(){let i=c.length;while(i&&!c[i-1])i--;return i},getMaxRows:()=>1000,
-    getRange(a,b,rows){
-      if(a==='B1')return{getValue:()=>c.key||''};
-      if(a==='A1:B1')return{setValues:v=>{c.key=v[0][1]}};
-      return{getValues:()=>Array.from({length:rows},(_,i)=>[c[i]||'']),setValues:v=>v.forEach((r,i)=>{assert.ok(r[0].length<=50000);assert.ok(!/^[=+]/.test(r[0]));c[i]=r[0]})}}});
-  const g={LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},Utilities:{getUuid:()=>'12345678-1234-1234-1234-123456789012'},
-    ContentService:{MimeType:{JSON:1},createTextOutput:t=>({setMimeType:()=>t})},
-    SpreadsheetApp:{flush(){},getActiveSpreadsheet:()=>({getSheetByName:x=>tabs[x]&&sheet(tabs[x]),insertSheet:x=>sheet(tabs[x]=[])})}};
-  vm.createContext(g);vm.runInContext(fs.readFileSync(path.join(__dirname,'Code.gs'),'utf8'),g);g.setup();
-  return{tabs,key:tabs.Key.key,fetch:async(u,q)=>{const t=g.doPost({postData:{contents:q.body}});return{json:async()=>JSON.parse(t)}}};
-}
 function device(s,extra={}){
   const d={s:empty(),rev:0,status:null,online:true,...extra};
   d.do=(t,f)=>{const r=KN.apply(d.s,{id:'op'+ ++n,t,...f},tick());d.prev=d.s;d.s=r.state;return r.result};
@@ -80,4 +67,21 @@ test('wrong key and damaged store change nothing',async()=>{
   await b.sync();assert.equal(b.status.code,'key');
   s.tabs.nutrition[1]=s.tabs.nutrition[1].slice(0,50);await c.sync();
   assert.equal(c.status.state,'error');assert.equal(c.s,before);
+});
+test('photos: folders and files are made once, an answer that was lost makes no second file',()=>{
+  const s=server(),names=()=>[...s.files.values()].filter(f=>!f.trashed).map(f=>f.name).sort();
+  assert.deepEqual(names(),['Backups','Meal History','Morrow','Products','Receipts','Recipes','Table']);
+  const put=x=>s.post({key:s.key,app:'nutrition',op:'file.put',id:'cover:r1:abc',path:['Table','Recipes'],name:'Lachs / Reis.webp',type:'image/webp',b64:Buffer.from('picture').toString('base64'),...x});
+  const a=put(),b=put();assert.ok(a.ok);assert.equal(a.file,b.file);assert.equal(s.files.get(a.file).name,'Lachs   Reis.webp');
+  assert.equal(s.files.get(s.files.get(a.file).parents[0]).name,'Recipes');
+  const g=s.post({key:s.key,app:'nutrition',op:'file.get',file:a.file});assert.equal(Buffer.from(g.b64,'base64').toString(),'picture');assert.equal(g.type,'image/webp');
+  put({id:'r',path:['Table','Receipts','2027'],type:'application/pdf'});assert.equal(names().filter(n=>n==='Receipts').length,1);assert.ok(names().includes('2027'));
+  // the ids of the folders were lost: they are found again; a folder in the bin is made again
+  for(const k in s.props)delete s.props[k];put({id:'two'});assert.equal(names().filter(n=>n==='Recipes').length,1);
+  s.files.get(s.props['folder:Morrow/Table/Recipes']).trashed=true;assert.ok(put({id:'three'}).ok);assert.equal(names().filter(n=>n==='Recipes').length,1);
+});
+test('photos: wrong key, other kinds of files and strange folders are refused',()=>{
+  const s=server(),q={key:s.key,app:'nutrition',op:'file.put',id:'x',path:['Table'],name:'a',type:'image/jpeg',b64:'aGk='},n=s.files.size;
+  assert.equal(s.post({...q,key:'no'}).code,'key');assert.equal(s.post({...q,type:'text/html'}).code,'file');assert.equal(s.post({...q,path:['..']}).ok,false);
+  assert.equal(s.post({key:s.key,app:'nutrition',op:'file.get',file:'../../x'}).code,'file');assert.equal(s.post({key:s.key,app:'nutrition',op:'file.get',file:'nowhere-to-be-found'}).code,'gone');assert.equal(s.files.size,n);
 });

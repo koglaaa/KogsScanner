@@ -9,7 +9,7 @@ let filter='all',sel=null;
 const WAIT=2500,GLIDE=420;
 let low=null,seen='',timer=0;
 const daysOf=()=>{ // name of a dish → the days it is planned for and not eaten yet, soonest first
-  const m=new Map(),t=App.today();for(const x of HOST?.plan||[]){if(x.d<t||x.ok||x.done)continue;const n=P.st().recipes[x.recipeId]?.name||x.name;(m.get(n)||m.set(n,[]).get(n)).push(x)}
+  const m=new Map(),t=App.today();for(const x of Plan.list()){if(x.d<t||x.ok||x.done)continue;const n=P.st().recipes[x.recipeId]?.name||x.name;(m.get(n)||m.set(n,[]).get(n)).push(x)}
   for(const l of m.values())l.sort((a,b)=>a.d.localeCompare(b.d));return m};
 const soonest=(i,days)=>i.need.map(n=>days.get(n)?.[0]?.cook||days.get(n)?.[0]?.d).filter(Boolean).map(d=>d<App.today()?App.today():d).sort()[0]||null;
 const word=d=>!d?'':P.dayName(d)||P.D(d,{weekday:'short'});

@@ -53,7 +53,7 @@ function isLogged(x){
   const st=P.st(),id=x.recipeId;
   return Object.values(st.diary).some(e=>e.slot===x.slot||!e.slot&&id&&e.d===x.d&&e.meal===x.meal&&(e.recipeId===id||st.lots[e.lotId]?.recipeId===id));
 }
-const planOf=(d,m)=>(window.HOST?.plan||[]).filter(x=>x.d===d&&(!m||x.meal===m)&&!isLogged(x));
+const planOf=(d,m)=>Plan.list().filter(x=>x.d===d&&(!m||x.meal===m)&&!isLogged(x));
 const recipeHref=x=>recipeOf(x)?'#cook/'+encodeURIComponent(x.recipeId):null;
 const KIND={quick:'Quick meal',out:'Eating out',takeaway:'Takeaway'};
 const how=x=>x.kind==='cook'?(x.done?'Cooked':'To cook'):x.kind==='left'?(x.done?'Heat up':'From cooked portions'):KIND[x.kind]||'';
@@ -100,28 +100,29 @@ const entryRow=(e,note)=>row({title:e.name,sub:[e.q?P.qty(e.q,e.u,!!e.foodId):e.
 const planLink=(title,sub,lead,key)=>row({title,sub,lead,onclick:()=>HOST.send({op:'open',arg:'meals'}),key});
 function weekPanel(d){
   if(d!==App.today())return null;
-  const {week,prep,draft}=window.HOST?.more||{},buy=Object.values(P.st().shop).filter(i=>!i.bought&&!i.checked).length;
+  const {week,draft}=window.HOST?.more||{},prep=Plan.prep(),buy=Object.values(P.st().shop).filter(i=>!i.bought&&!i.checked).length;
   return panel({title:'This week'},
     week&&planLink(week.planned?`${week.planned} ${P.plural(week.planned,'meal')} planned until Sunday`:'No meals planned until Sunday',week.open?`${week.open} still open`:null,icon('clock'),'w-plan'),
     prep&&planLink(`Prepare ${P.dayName(prep.d)||P.dweek(prep.d)}, ${prep.from} to ${prep.to}`,P.list(prep.what),icon('pot'),'w-prep'),
     row({title:buy?`${buy} ${P.plural(buy,'item')} to buy`:'Nothing on your shopping list',sub:draft?.items.length?`${draft.items.length} more in your draft for ${draft.label}`:null,lead:icon('shopping'),href:'#shopping',key:'w-shop'}));
 }
-// ---- water: Morrow keeps it, this page shows it and asks for changes; the answer comes back with the next plan ----
+// ---- water ----
 const litre=ml=>(ml/1000).toFixed(2);
-const drink=arg=>HOST.ask('water',arg).catch(()=>App.toast('That did not work. Nothing was changed.'));
+// {ml} adds, {drop} takes back, {target} is a new target
+const drink=({ml,drop,target})=>ml?Plan.drink(App.day(),ml):drop?run({t:'water.del',waterId:drop},{undo:false}):run({t:'profile.save',profile:{waterTarget:target}});
 function waterPanel(d){
-  const w=window.HOST?.more.water;
-  if(!w||d!==App.today())return null;
+  if(d>App.today())return null;
+  const w=Plan.water(d);
   return panel({title:'Water',fig:h('span',null,h('b',null,litre(w.ml)),` / ${litre(w.target)} L`),action:txt('Edit',waterSheet,{key:'water-edit','aria-label':'Correct the amounts or change the target'})},
     h('div',{class:'water'},h('div',{class:'bar',role:'progressbar','aria-label':'Water today','aria-valuemin':'0','aria-valuemax':String(w.target),'aria-valuenow':String(Math.min(w.ml,w.target))},h('i',{style:`width:${Math.min(100,w.ml/w.target*100)}%`})),
       h('div',{class:'btns'},btn('+250 ml',()=>drink({ml:250}),'small',{key:'water-250'}),btn('+500 ml',()=>drink({ml:500}),'small',{key:'water-500'}),btn('Other amount',waterSheet,'small',{key:'water-own'}))));
 }
 let waterShow=null;
 function waterSheet(){
-  const s=sheet({title:'Water today',onclose:()=>{waterShow=null}}),own=P.numIn(null,'ml'),goal=P.numIn(HOST.more.water.target,'ml'),top=h('div',{class:'stack'}),num=x=>KN.parseNum(x.input.value);
+  const s=sheet({title:'Water today',onclose:()=>{waterShow=null}}),own=P.numIn(null,'ml'),goal=P.numIn(Plan.water(App.day()).target,'ml'),top=h('div',{class:'stack'}),num=x=>KN.parseNum(x.input.value);
   const add=()=>{const v=num(own);if(!(v>0&&v<=5000))return s.error('Enter an amount from 1 to 5,000 ml.');s.error('');own.input.value='';drink({ml:v})};
-  const save=()=>{const v=num(goal);if(!(v>=250&&v<=10000))return s.error('Enter a target from 250 to 10,000 ml.');s.error('');drink({target:v}).then(()=>s.close())};
-  waterShow=()=>{const w=HOST.more.water;if(!w)return;
+  const save=()=>{const v=num(goal);if(!(v>=250&&v<=10000))return s.error('Enter a target from 250 to 10,000 ml.');if(drink({target:v}))s.close()};
+  waterShow=()=>{const w=Plan.water(App.day());
     top.replaceChildren(h('p',null,h('b',null,litre(w.ml)+' L'),` of ${litre(w.target)} L`),w.list.length?h('div',{class:'rows'},[...w.list].reverse().map(x=>row({title:x.ml+' ml',sub:new Date(x.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),after:ib('close',`Remove ${x.ml} ml`,()=>drink({drop:x.id}))}))):h('p',{class:'soft'},'Nothing yet today.'))};
   waterShow();
   s.body(h('div',{class:'stack'},top,h('div',{class:'two'},field('Add another amount',own),field('Target a day',goal)),h('div',{class:'btns'},btn('Add this amount',add,'main'),btn('Save the target',save))));

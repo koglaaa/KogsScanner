@@ -14,11 +14,12 @@ const PAGES={
   backup:['Backup',last,backup],
   recipes:['Recipes from and to Morrow Plan',()=>count(size().recipes,'recipe'),recipes],
   reader:['Receipt reader link',()=>ReceiptUI.readerLink()?'Set on this device':'Not set',reader],
+  example:['Example data',()=>Store.isExample?'On':'Off',example],
   about:['Sources and storage',()=>'Where data comes from and where it stays',about],
   delete:['Delete all data',()=>'On this device',wipe],
 };
 // inside Morrow: the reader is built in, and everything is deleted on the device where it was started
-if(window.HOST){delete PAGES.reader;delete PAGES.delete}
+if(window.HOST){delete PAGES.example;delete PAGES.reader;delete PAGES.delete}
 Views.more={
   render(page){
     const menu=on=>panel(null,
@@ -82,6 +83,12 @@ function recipes(){
     },'main')))),
     panel({title:'To Morrow Plan'},h('div',{class:'pbody stack'},h('p',null,`Saves ${count(n,'recipe')} with the same fields Morrow Plan uses. Morrow Plan does not open this file. ${window.HOST?'The button “Recipes” above takes your recipes over instead.':'With sync on, its Morrow Table page offers your recipes instead.'}`),h('div',{class:'btns'},btn('Save recipes as a file',()=>P.saveFile(`recipes-${App.today()}.json`,JSON.stringify(KN.recipesToKalender(P.st()),null,1)),'',{disabled:!n}))))];
 }
+// an invented kitchen to try things out; the page starts again, so nothing of it can mix with the person's own data
+function example(){
+  const on=Store.isExample,flip=()=>{try{on?localStorage.removeItem('kogsnutrition-example'):localStorage.setItem('kogsnutrition-example','on')}catch{return toast('This browser does not allow saving.')}location.hash='#today';location.reload()};
+  return panel(null,h('div',{class:'pbody stack'},h('p',null,on?'You are looking at an invented kitchen with 30 recipes, a full pantry and a week of meals. What you change here is gone when you close or reload the app.':'Shows an invented kitchen with 30 recipes, a full pantry and a week of meals, to try things out.'),
+    h('p',null,on?'Your own data waits unchanged. Nothing is sent to your other devices while the example is on.':'Your own data stays untouched and comes back when you switch the example off. The example is never saved or sent.'),h('div',{class:'btns'},btn(on?'Back to my own data':'Show the example',flip,'main'))));
+}
 function reader(){
   const now=ReceiptUI.readerLink(),err=h('p',{class:'bad',role:'alert'}),i=input({type:'url',inputmode:'url',value:now||'',placeholder:'https://claude.ai/…',autocapitalize:'off',spellcheck:'false'});
   const save=e=>{e.preventDefault();err.textContent='';const t=i.value.trim(),u=t?ReceiptUI.cleanLink(t):null;
@@ -108,6 +115,7 @@ function about(){
       h('p',null,'A receipt as a PDF or as text is read on this device and stays here. A photo goes to Claude only if you choose it yourself'+(window.HOST?'.':' on your receipt reader page.')))),storageNote()];
 }
 function wipe(){
+  if(Store.isExample)return panel(null,P.empty('The example is on. Go back to your own data first; the example disappears by itself.'));
   const i=input({autocapitalize:'off',oninput:()=>b.disabled=i.value.trim().toLowerCase()!=='delete'}),z=size();
   const b=btn('Delete all data',()=>{Syncing.disconnect();Store.wipe();Pictures.wipe();
     try{for(const k of Object.keys(localStorage))if(k.startsWith('kogsnutrition-')&&k!=='kogsnutrition-v1')localStorage.removeItem(k);sessionStorage.removeItem('kogsnutrition-recipe-draft')}catch{}

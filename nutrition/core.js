@@ -839,7 +839,9 @@ function addRow(tx, row, head) {
 
 const PLAN_KINDS = ['cook', 'left', 'quick', 'takeaway', 'out', 'none', 'empty'];
 const MEDIA_KINDS = ['cover', 'meal', 'product', 'receipt'];
-const sameMeal = (a, b) => a.kind === b.kind && (a.recipeId || null) === (b.recipeId || null) && (a.portions || null) === (b.portions || null);
+// is what Morrow has what was wanted? It decides itself whether a dish is cooked for this meal or left from another one
+const cooked = k => (k === 'left' ? 'cook' : k);
+const sameMeal = (want, has) => cooked(want.kind) === cooked(has.kind) && (want.recipeId || null) === (has.recipeId || null) && (!want.portions || !has.portions || want.portions === has.portions);
 // A dish that is no longer planned: list lines only it needed go, as far as the plan put them there.
 function releaseNeeds(tx, old) {
   if (!old.recipeId || Object.values(tx.state.plan).some(r => r.recipeId === old.recipeId && r.d >= tx.today && r.kind !== 'empty')) return;
@@ -1055,6 +1057,7 @@ const OPS = {
   'recipe.del'(tx, { recipeId }) {
     need(tx, 'recipes', recipeId);
     tx.remove('recipes', recipeId);
+    if (has(tx.state.media, 'cover:' + recipeId)) tx.remove('media', 'cover:' + recipeId); // the file in Drive stays
     return { id: recipeId };
   },
   'recipe.cook'(tx, op) {
@@ -1167,11 +1170,6 @@ const OPS = {
     tx.put('water', { id, d: needDate(d), ml: Math.round(ml), ...(glass && { m: true }), at: at ?? tx.now, up: tx.now });
     return { id };
   },
-  'water.edit'(tx, { waterId, ml }) {
-    if (!isNum(ml) || ml <= 0 || ml > 5000) fail('bad_quantity', 'Enter an amount from 1 to 5000 ml.');
-    tx.update('water', need(tx, 'water', waterId), { ml: Math.round(ml) });
-    return { id: waterId };
-  },
   // m: Morrow's own list has this glass too, so a glass that is missing there was taken back there
   'water.known'(tx, { ids }) {
     for (const id of ids) if (has(tx.state.water, id) && !tx.state.water[id].m) tx.update('water', tx.state.water[id], { m: true });
@@ -1206,6 +1204,10 @@ const OPS = {
     }
     return { changed: n };
   },
+  'plan.drop'(tx, { planId }) {
+    if (has(tx.state.plan, planId)) tx.update('plan', tx.state.plan[planId], { want: undefined });
+    return {};
+  },
   // kind: cook, left (a portion of `batch`), quick, takeaway, out, none (skipped) or empty
   'plan.set'(tx, op) {
     const d = needDate(op.d), m = meal(op.meal), id = `slot~${d}.${m}`;
@@ -1237,7 +1239,7 @@ const OPS = {
     if (!MEDIA_KINDS.includes(media?.kind) || !text(media.v)) fail('bad_input', 'Unknown kind of picture.');
     const id = ['cover', 'product'].includes(media.kind) ? `${media.kind}:${media.ref}` : media.id || tx.newId();
     const old = get(tx.state.media, id);
-    const row = { id, kind: media.kind, ref: media.ref || null, v: media.v, name: text(media.name), type: media.type || 'image/webp', w: media.w || null, h: media.h || null, d: media.d || tx.today, ...(media.meal && { meal: media.meal }), ...(media.slot && { slot: media.slot }), file: old?.v === media.v ? old.file : null };
+    const row = { id, kind: media.kind, ref: media.ref || null, v: media.v, name: text(media.name), type: media.type || 'image/webp', w: media.w || null, h: media.h || null, d: media.d || tx.today, ...(media.meal && { meal: media.meal }), ...(media.slot && { slot: media.slot }), ...(media.crop && { crop: media.crop }), file: old?.v === media.v ? old.file : null };
     tx.put('media', { ...row, at: old ? old.at : tx.now, up: Math.max(tx.now, (old?.up || 0) + 1) });
     return { id };
   },
@@ -1594,17 +1596,25 @@ function repairStock(merged) {
 }
 
 // Each answer has its own time in `f`; answers saved by an older version all count from `up`.
+// An answer with a time and no value was taken back; one with neither is simply not known there.
+const answerKeys = p => [...new Set([...Object.keys(p), ...Object.keys(p.f || {})])].filter(k => k !== 'up' && k !== 'f');
+function answered(p, k) {
+  if (k === 'backupAt') return p[k] || 0;
+  if (p.f && (p.up || 0) <= Math.max(0, ...Object.values(p.f))) return has(p.f, k) ? p.f[k] : has(p, k) ? 0 : -1;
+  return has(p, k) ? p.up || 0 : -1;
+}
+// undo: only what differs from now counts as answered at `up`
+function restampProfile(was, cur, up) {
+  const { f: _, ...out } = was, f = {};
+  for (const k of new Set([...answerKeys(was), ...answerKeys(cur)])) if (k !== 'backupAt') f[k] = plain(was[k]) === plain(cur[k]) ? Math.max(0, answered(cur, k)) : up;
+  return { ...out, up, f };
+}
 function mergeProfile(mine, theirs) {
-  const when = (p, k) => {
-    if (k === 'backupAt') return p[k] || 0;
-    return p.f && (p.up || 0) <= Math.max(0, ...Object.values(p.f)) ? get(p.f, k) || 0 : p.up || 0;
-  };
   const out = {}, f = {};
-  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
-    if (k === 'up' || k === 'f') continue;
-    const [a, b] = [when(mine, k), when(theirs, k)];
-    const from = !has(theirs, k) ? mine : !has(mine, k) ? theirs : later(mine[k], a, theirs[k], b) ? mine : theirs;
-    out[k] = from[k];
+  for (const k of new Set([...answerKeys(mine), ...answerKeys(theirs)])) {
+    const [a, b] = [answered(mine, k), answered(theirs, k)];
+    const from = a < 0 ? theirs : b < 0 ? mine : later(mine[k], a, theirs[k], b) ? mine : theirs;
+    if (from[k] !== undefined) out[k] = from[k];
     if (k !== 'backupAt') f[k] = Math.max(a, b);
   }
   const up = Math.max(mine.up || 0, theirs.up || 0);
@@ -1721,7 +1731,12 @@ function withoutChange(cur, before, after) {
     }
     out[t] = table;
   }
-  if (before.profile !== after.profile) out.profile = before.profile;
+  if (before.profile !== after.profile) {
+    out.profile = { ...cur.profile };
+    for (const k of new Set([...answerKeys(before.profile), ...answerKeys(after.profile)])) if (plain(before.profile[k]) !== plain(after.profile[k])) {
+      if (before.profile[k] === undefined) delete out.profile[k]; else out.profile[k] = before.profile[k];
+    }
+  }
   return out;
 }
 // a line put back by undo: what differs counts as changed now
@@ -1766,7 +1781,7 @@ const KN = {
   day, days, week,
   scale, recipeN, recipePortion, missing, suggest, shopText, hints,
   ymd, addDays, monday,
-  exportData, mergeData, record, recordKeys, recordText, changedKeys, joinRecords, withoutChange, restamp, plain, plan, water, boughtByHand, TABLES,
+  exportData, mergeData, record, recordKeys, recordText, changedKeys, joinRecords, withoutChange, restamp, restampProfile, plain, plan, water, boughtByHand, TABLES,
   recipesFromKalender, recipesToKalender,
   normName: norm, markId, hasReceipt, standards, standardFor, product
 };

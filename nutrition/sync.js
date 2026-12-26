@@ -79,7 +79,7 @@ function revert(cur,prev,now){
     const back='undo:'+id+':'+now;
     out.moves[back]={id:back,lotId:m.lotId,q:-m.q,why:'undo',ref:m.ref,at:now,up:now};
   }
-  if(JSON.stringify(cur.profile)!==JSON.stringify(prev.profile)){const up=Math.max(now,(cur.profile.up||0)+1),{f,...was}=prev.profile;out.profile={...was,up}}
+  if(JSON.stringify(cur.profile)!==JSON.stringify(prev.profile))out.profile=KN.restampProfile(prev.profile,cur.profile,Math.max(now,(cur.profile.up||0)+1));
   return out;
 }
 

@@ -5,6 +5,7 @@ const PARTS=['foods','diary','lots','moves','recipes','shop','buys','profile','h
 const empty=()=>({v:1,rev:0,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},profile:{},hints:{},tomb:{},marks:{},water:{},plan:{},media:{},done:[]});
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const listeners=new Set();
+let example=false;
 let state=empty(), undo=null, problem=null, memory=null; // memory: the text itself when the browser gives no storage
 
 function readRaw(){
@@ -47,6 +48,14 @@ const Store={
   get state(){return state},
   // what is saved right now: another tab may have written before this one heard of it
   fresh(){return state=load()},
+  /* The example: made on 25 December 2026, moved so that this day is today. From here on nothing is read from or written to the
+     storage of the browser; the person's own data waits there untouched. */
+  get isExample(){return example},
+  example(data){
+    const from=Date.UTC(2026,11,25),n=new Date(),shift=Math.round((Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-from)/864e5),ms=shift*864e5;
+    const day=d=>new Date(Date.parse(d+'T00:00:00Z')+ms).toISOString().slice(0,10);
+    memory=JSON.stringify(data).replace(/\b20\d\d-\d\d-\d\d\b/g,day).replace(/"(at|up)":(\d{13})/g,(_,k,t)=>`"${k}":${Math.min(+t+ms,Date.now()-1000)}`);example=true;
+  },
   get problem(){return problem},
   clearProblem(){problem=null},
   init(){state=load();return state},
@@ -75,6 +84,6 @@ const Store={
   merge(next){put(load(),next,false,true)}, // from another device; not undoable
   wipe(){put(load(),empty(),false)},
 };
-addEventListener('storage',e=>{if(e.key===KEY||e.key===null){state=load();emit(true)}});
+addEventListener('storage',e=>{if(!example&&(e.key===KEY||e.key===null)){state=load();emit(true)}});
 window.Store=Store;
 })();
