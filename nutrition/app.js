@@ -103,9 +103,11 @@ const ERR={
   not_enough:'There is not that much left.',bad_quantity:'Enter an amount above 0.',bad_unit:'This amount does not fit the food. Try grams.',
   missing:'This entry no longer exists.',expired:'The use-by date has passed, so it cannot be used here.',in_use:'There is still some of it in the pantry. Use it up or remove it there first.',
   bad_input:'Something is missing or not valid.',repeat:'This receipt is already in the app.',full:'The storage of this browser is full, so nothing was saved. Make a backup under More.'};
+// a planned recipe that is eaten counts as that meal of the plan, whichever way it is logged
+const withSlot=o=>{if(o.t!=='diary.add'||o.slot)return o;const slot=P.slotFor(o.d,o.meal,o.recipeId||P.st().lots[o.lotId]?.recipeId);return slot?{...o,slot}:o};
 function run(op,{say,undo=true,sheet:s}={}){
   try{
-    const r=Store.commit([op].flat().map(o=>typeof o==='function'?r=>({id:uid(),...o(r)}):{id:uid(),...o}));
+    const r=Store.commit([op].flat().map(o=>typeof o==='function'?r=>({id:uid(),...o(r)}):{id:uid(),...withSlot(o)}));
     if(say)toast(say,{undo:undo&&Store.canUndo()});
     return r||{};
   }catch(e){

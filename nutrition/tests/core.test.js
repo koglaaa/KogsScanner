@@ -136,13 +136,14 @@ test('recipe scales 2 to 4 servings while 3 portions are really cooked', () => {
 test('batch 600 g at 10 plus 400 g at 5, 4 portions, then eating, editing, deleting', () => {
   const { b, a, c, la, lc, r } = cookSetup();
   const res = step(b, 'recipe.cook', {
-    recipeId: r, portions: 4, loc: 'fridge', eat: { portions: 1, d: TODAY, meal: 'dinner' },
+    recipeId: r, portions: 4, loc: 'fridge', eat: { portions: 1, d: TODAY, meal: 'dinner', slot: TODAY + '.dinner' },
     uses: [{ name: 'A', foodId: a, lotId: la, q: 600, u: 'g' }, { name: 'C', foodId: c, lotId: lc, q: 0.4, u: 'kg' }]
   });
   assert.equal(b.s.lots[res.id].n.protein, 20);
   assert.equal(b.s.lots[res.id].n.kcal, null);
   assert.equal(KN.lotQty(b.s, res.id), 3);
   assert.equal(b.s.diary[res.entryId].n.protein, 20);
+  assert.equal(b.s.diary[res.entryId].slot, TODAY + '.dinner', 'the planned meal counts as eaten');
   assert.equal(KN.lotQty(b.s, lc), 600);
 
   const e = eat(b, { lotId: res.id, q: 1, u: 'portion' });

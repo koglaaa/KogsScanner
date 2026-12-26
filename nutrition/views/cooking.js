@@ -161,7 +161,7 @@ function finish(r,n,o={}){
     const need=new Map();for(const x of lines)if(x.lotId&&x.q)need.set(x.lotId,(need.get(x.lotId)||0)+x.q);
     for(const [id,q] of need)if(q>KN.lotQty(P.st(),id)+.001){const x=lines.find(x=>x.lotId===id);return sh.error(`${x.name}: only ${P.qty(KN.lotQty(P.st(),id),x.u)} there.`)}
     const uses=lines.filter(x=>x.q>0).map(({name,foodId,lotId,q,u})=>({name,foodId:foodId||null,lotId,q,u}));
-    const op={t:'recipe.cook',recipeId:r.id,portions:made.value,uses,loc:loc.value,date:date.get(),...(me.value&&{eat:{portions:me.value,d:today,meal:meal.value}})};
+    const op={t:'recipe.cook',recipeId:r.id,portions:made.value,uses,loc:loc.value,date:date.get(),...(me.value&&{eat:{portions:me.value,d:today,meal:meal.value,slot:P.slotFor(today,meal.value,r.id)}})};
     const more=ot.value?[b=>({t:'lot.set',lotId:b.id,q:over(),why:'correct'})]:[];
     if(run([op,...more],{say:over()?`Cooked. ${P.qty(over(),'portion')} in the ${P.LOC[loc.value].toLowerCase()}`:'Cooked and eaten',sheet:sh})){closeAll();window.HOST?.send({op:'cooked',arg:{recipeId:r.id,portions:made.value}});if(o.stay)o.after?.();else go('#cook/'+encodeURIComponent(r.id))}
   },'main'));

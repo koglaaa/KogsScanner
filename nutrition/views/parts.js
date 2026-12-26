@@ -194,6 +194,8 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
   setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
 }
 
-window.P={disc,deptOf,deptDisc,mark,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
+// the meal of Morrow's plan that this recipe was planned for, when it is not logged yet: "<day>.<meal>"
+const slotFor=(d,meal,recipeId)=>recipeId&&(window.HOST?.plan||[]).find(x=>x.d===d&&x.meal===meal&&x.recipeId===recipeId&&!Object.values(st().diary).some(e=>e.slot===x.slot))?.slot||null;
+window.P={slotFor,disc,deptOf,deptDisc,mark,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();

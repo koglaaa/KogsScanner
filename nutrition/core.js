@@ -952,7 +952,7 @@ const OPS = {
     });
     move(tx, batchId, portions, 'cook', batchId);
     const entry = op.eat && op.eat.portions
-      ? addEntry(tx, { d: op.eat.d, meal: op.eat.meal, lotId: batchId, q: op.eat.portions, u: 'portion' })
+      ? addEntry(tx, { ...(op.eat.slot && { slot: op.eat.slot }), d: op.eat.d, meal: op.eat.meal, lotId: batchId, q: op.eat.portions, u: 'portion' })
       : null;
     return { id: batchId, entryId: entry ? entry.id : null };
   },
