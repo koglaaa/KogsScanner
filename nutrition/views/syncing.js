@@ -68,10 +68,10 @@ function start(){
   if(HOST?.example||Store.isExample)return;
   connect();run();goLive();
   // Morrow wants to know at once what is new: with a sheet it would hear of it only after the next round
-  if(HOST){let t=0;const tell=first=>HOST.send({op:'summary',arg:{first:first===true,text:JSON.stringify(KN.exportData(Store.state,Date.now()))}});tell(true);Store.on(()=>{clearTimeout(t);t=setTimeout(tell,1500)})}
+  if(HOST){let t=0;const tell=first=>HOST.send({op:'summary',arg:{first:first===true,text:JSON.stringify(KN.exportData(Store.state,Date.now()))}});tell(true);Store.on((s,remote)=>{if(remote==='plan')return;clearTimeout(t);t=setTimeout(tell,1500)})}
   if(wired)return;wired=true;
   // with live sync the sheet is only the backup and may wait until things are quiet
-  Store.on((s,remote)=>{if(!client||remote===true)return;clearTimeout(timer);timer=setTimeout(run,live?20000:1500)});
+  Store.on((s,remote)=>{if(!client||remote)return;clearTimeout(timer);timer=setTimeout(run,live?20000:1500)});
   document.addEventListener('visibilitychange',()=>document.hidden?client&&live&&clearTimeout(timer):wake());
   addEventListener('online',wake);addEventListener('offline',show);addEventListener('pageshow',e=>{if(e.persisted)wake()});
   HOST?.on('sheet',run); // Morrow looks at the sheet every minute and says when it changed

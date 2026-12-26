@@ -22,11 +22,15 @@ if(!HOST)return;
 
 let asked=new Set(),told=(()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return{}}})(),queue=Promise.resolve(),fresh=false;
 const keep=()=>localStorage.setItem(KEY,JSON.stringify(told));
-const quiet=(...ops)=>{try{Store.quiet(ops.map(o=>({id:App.uid(),...o})))}catch(e){console.error(e)}};
+// told as 'plan': Morrow itself has said it, so it need not hear it back
+const quiet=(...ops)=>{try{Store.quiet(ops.map(o=>({id:App.uid(),...o})),'plan')}catch(e){console.error(e)}};
 const once=(key,f)=>{if(asked.has(key))return;asked.add(key);queue=queue.then(f).catch(e=>{console.warn('Morrow',e.code);asked.delete(key)})};
 // what Morrow says → shared data
+let later=0;
 function hear(){
   const {plan,more}=HOST;if(!more.days)return; // an older Morrow
+  // an app that still waits for its first data must stay empty, or it would take itself for filled
+  if(Syncing.waiting()){clearTimeout(later);later=setTimeout(Plan.said,1000);return}
   const rows=plan.filter(x=>x.slot&&!x.slot.includes('#')).map(x=>({id:'slot~'+x.slot,d:x.d,meal:x.meal,slot:x.slot,kind:x.kind,name:x.name,recipeId:x.recipeId||null,portions:x.portions||null,batch:x.batch||null,cook:x.cook||null,...(x.t&&{t:x.t}),...(x.ok&&{ok:true}),...(x.done&&{done:true})}));
   for(const [d,x] of Object.entries(more.days))rows.push({id:'day~'+d,d,kind:'day',cover:x.cover||[],cal:x.cal||[]});
   if(more.prep)rows.push({id:'prep~0',d:more.prep.d,kind:'prep',from:more.prep.from,to:more.prep.to,what:more.prep.what});

@@ -167,7 +167,7 @@ function route(){
 }
 let late=false;
 const typing=()=>{const a=document.activeElement;return a&&$('main').contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea')&&a.value!==''};
-const refresh=(_,remote)=>{notice();if(!view)return;
+const refresh=(_,who)=>{const remote=!!who;notice();if(!view)return;
   if(remote===true&&typing()&&!view.keepsTyping?.()){late=true;return} // a change from elsewhere must not wipe what is being typed
   late=false;if(view.update)view.update();else draw(true)};
 const go=hash=>{if(loc.hash===hash)route();else loc.hash=hash};

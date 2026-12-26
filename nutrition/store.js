@@ -69,10 +69,10 @@ const Store={
     put(prev,next,true);return first;
   },
   // like commit, for what no person did here (the plan that Morrow tells): no undo, no message
-  quiet(ops){
+  quiet(ops,who=true){
     const prev=load(),now=Date.now();let next=prev;
     for(const o of [ops].flat())next=KN.apply(next,o,now).state;
-    if(next!==prev&&KN.changedKeys(prev,next).length)put(prev,next,false,true);else state=prev;
+    if(next!==prev&&KN.changedKeys(prev,next).length)put(prev,next,false,who);else state=prev;
   },
   canUndo(){return !!undo},
   // Takes back what the last change did and nothing else: what other devices changed since stays.
