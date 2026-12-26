@@ -115,7 +115,7 @@ const list=(kind,test=()=>true)=>rows().filter(m=>m.kind===kind&&test(m)).sort((
 // ---- Google Drive, through the script of the user's own sheet: it may touch only files that it made itself ----
 async function drive(body){
   const c=Syncing.drive();if(!c)throw fail('off');
-  let r;try{r=await Syncing.net.send(c.url,{method:'POST',type:'text/plain;charset=utf-8',body:JSON.stringify({key:c.key,app:'nutrition',...body})})}catch(e){throw fail(e.code==='app'?'app':'offline')}
+  let r;try{r=await Syncing.net.send(c.url,{method:'POST',type:'text/plain;charset=utf-8',body:JSON.stringify({key:c.key,app:'nutrition',...body})})}catch(e){throw fail(['app','allow','denied'].includes(e.code)?e.code:'offline')}
   let a;try{a=JSON.parse(r.text)}catch{throw fail('offline')}
   if(!a.ok)throw fail(a.code==='op'?'script':a.code||'error',a.message);
   return a;

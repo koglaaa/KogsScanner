@@ -841,7 +841,7 @@ const PLAN_KINDS = ['cook', 'left', 'quick', 'takeaway', 'out', 'none', 'empty']
 const MEDIA_KINDS = ['cover', 'meal', 'product', 'receipt'];
 // is what Morrow has what was wanted? It decides itself whether a dish is cooked for this meal or left from another one
 const cooked = k => (k === 'left' ? 'cook' : k);
-const sameMeal = (want, has) => cooked(want.kind) === cooked(has.kind) && (want.recipeId || null) === (has.recipeId || null) && (!want.portions || !has.portions || want.portions === has.portions);
+const sameMeal = (want, has) => cooked(want.kind) === cooked(has.kind) && (want.recipeId || null) === (has.recipeId || null) && (want.kind !== 'cook' || !want.portions || !has.portions || want.portions === has.portions);
 // A dish that is no longer planned: list lines only it needed go, as far as the plan put them there.
 function releaseNeeds(tx, old) {
   if (!old.recipeId || Object.values(tx.state.plan).some(r => r.recipeId === old.recipeId && r.d >= tx.today && r.kind !== 'empty')) return;

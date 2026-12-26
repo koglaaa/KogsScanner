@@ -31,7 +31,7 @@ function hear(){
   for(const [d,x] of Object.entries(more.days))rows.push({id:'day~'+d,d,kind:'day',cover:x.cover||[],cal:x.cal||[]});
   if(more.prep)rows.push({id:'prep~0',d:more.prep.d,kind:'prep',from:more.prep.from,to:more.prep.to,what:more.prep.what});
   const span=Object.keys(more.days).sort();
-  quiet({t:'plan.sync',rows,from:span[0],to:span.at(-1)});
+  if(span.length)quiet({t:'plan.sync',rows,from:span[0],to:span.at(-1)});
   const w=more.water;if(!w)return;
   const ops=[],have=new Set(w.list.map(x=>x.id)),today=App.today();
   for(const x of w.list)if(!st().water[x.id]&&!st().tomb[x.id])ops.push({t:'water.add',glass:x.id,d:today,ml:x.ml,at:x.at});
@@ -43,9 +43,9 @@ function hear(){
 // shared data → Morrow
 function hand(){
   const {more}=HOST;if(!more.days)return;
-  for(const x of Object.values(st().plan))if(x.want)once('plan'+x.id+x.up,async()=>{
+  if(Object.keys(more.days).length)for(const x of Object.values(st().plan))if(x.want)once('plan'+x.id+x.up,async()=>{
     const {want,at,up,id,...row}=x;
-    try{await HOST.ask('plan',row)}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id})}
+    try{await HOST.ask('plan',row)}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id});hear()}
   });
   const w=more.water;if(!w)return;
   for(const x of w.list)if(st().tomb[x.id]&&!st().water[x.id])once('drop'+x.id,()=>HOST.ask('water',{drop:x.id}));

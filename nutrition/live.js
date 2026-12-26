@@ -21,6 +21,8 @@ function readConfig(text){
   if(!url||!HOSTS.test(url))throw fail('config','No databaseURL was found. Create the Realtime Database first, then copy the configuration again.');
   return{apiKey:key,url};
 }
+// only plain letters travel, so a line that arrives in pieces cannot tear an umlaut apart
+const ascii=t=>t.replace(/[\u0080-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 const json=t=>{try{return JSON.parse(t)}catch{return null}};
 async function signIn(net,cfg,email,password){
   const r=await net.send((cfg.api?.auth||API.auth)+'?key='+encodeURIComponent(cfg.apiKey),{method:'POST',type:'application/json',body:JSON.stringify({email,password,returnSecureToken:true})}).catch(()=>{throw fail('offline')});
@@ -93,7 +95,7 @@ function create(o){
           const s=o.read(),order=k=>{const i=FIRST.indexOf(k.slice(0,k.indexOf('|')));return i<0?99:i};
           const keys=[...out],now1=keys.length>CHUNK?keys.sort((a,b)=>order(a)-order(b)).slice(0,CHUNK):keys;
           const body={},texts=new Map();
-          for(const k of now1){const r=KN.record(s,k);if(r==null){out.delete(k);continue}texts.set(k,KN.recordText(k,r));body[enc(k)]={s:{'.sv':'timestamp'},j:JSON.stringify(r)}}
+          for(const k of now1){const r=KN.record(s,k);if(r==null){out.delete(k);continue}texts.set(k,KN.recordText(k,r));body[enc(k)]={s:{'.sv':'timestamp'},j:ascii(JSON.stringify(r))}}
           if(!texts.size){keep();continue}
           const t=now(),r=await net.send(`${base()}?auth=${encodeURIComponent(await auth())}&print=silent`,{method:'PATCH',type:'application/json',body:JSON.stringify(body)}).catch(e=>{throw e.code?e:fail('offline')});
           if(r.status===401){token=null;throw fail(/permission/i.test(r.text)?'rules':'offline')}

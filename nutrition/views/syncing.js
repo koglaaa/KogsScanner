@@ -94,7 +94,7 @@ function line(){
   return when?'Synced '+when:'Connecting…';
 }
 // ---- one word for all of it ----
-const OFFLINE=['offline'],LWHY={login:'the sign-in is no longer valid. Turn live sync off and on again',rules:'your database does not allow it. Its rules are missing or not published',refused:'the database did not accept a change',full:'the storage of this browser is full',app:'live sync needs the installed Morrow app on this computer',config:'the settings are not right'};
+const OFFLINE=['offline'],LWHY={login:'the sign-in is no longer valid. Turn live sync off and on again',rules:'your database does not allow it. Its rules are missing or not published',refused:'the database did not accept a change',full:'the storage of this browser is full',app:'live sync needs the installed Morrow app on this computer',allow:'Morrow has to be allowed to reach your database. Click “Try again now” and choose Allow',denied:'Morrow was not allowed to reach your database. Click “Try again now” to change that',config:'the settings are not right'};
 const pendingText=n=>n?`${n} ${P.plural(n,'change')} ${n===1?'is':'are'} kept here and ${n===1?'goes':'go'} out by ${n===1?'itself':'themselves'}`:'Everything you change is kept here and goes out by itself';
 // {s: off, ok, busy, offline or error, text}
 function state(){
@@ -121,8 +121,8 @@ function details(){
   s.body(h('div',{class:'stack'},l,h('p',{class:'photoline'},photoLine())));
   s.foot(h('div',{class:'btns'},btn('Settings',()=>{s.close();App.go('#more/sync')}),btn('Try again now',()=>again(),'main')));
 }
-const again=()=>{live?.wake();run();Photos.pump()};
-const DWHY={off:'They stay on this device until Google Drive is connected',script:'Your Google Sheet still has the older script, which cannot take photos. The guide says how to replace it',app:'Google Drive needs the installed Morrow app on this computer',key:'the key is not right',offline:'they go to Google Drive when it can be reached'};
+const again=async()=>{if(HOST)await HOST.ask('netAllow').catch(()=>{});live?.wake();run();Photos.pump()};
+const DWHY={allow:LWHY.allow,denied:LWHY.denied,off:'They stay on this device until Google Drive is connected',script:'Your Google Sheet still has the older script, which cannot take photos. The guide says how to replace it',app:'Google Drive needs the installed Morrow app on this computer',key:'the key is not right',offline:'they go to Google Drive when it can be reached'};
 function photoLine(){
   const all=Object.keys(Store.state.media||{}).length,{code,waiting}=Photos.state;if(!all)return '';
   const what=`${all} ${P.plural(all,'photo')}`;
@@ -141,7 +141,7 @@ function holds(){
   return `In this copy of the app: ${n('lots','pantry item')}, ${receipts} ${P.plural(receipts,'receipt')}, ${n('shop','item on the list','items on the list')}, ${n('diary','diary entry','diary entries')}, ${n('recipes','recipe')}.`;
 }
 // Rounds have failed for a day or more, or never worked: that must be seen without opening the page Sync.
-const bad=()=>liveCfg&&live?.status.state==='error'&&!['app','offline'].includes(live.status.code)&&!(Date.now()-liveCfg.at<864e5);
+const bad=()=>liveCfg&&live?.status.state==='error'&&!['app','allow','offline'].includes(live.status.code)&&!(Date.now()-liveCfg.at<864e5);
 const late=()=>!!bad()||!liveCfg&&!!cfg&&status?.state==='error'&&!(Date.now()-cfg.at<864e5);
 const lateText=()=>{const at=(liveCfg||cfg).at;return at?'Not synced since '+P.dweek(KN.ymd(at)):'Sync has not worked yet'};
 // Safari, the Home Screen icon and the browser inside another app each keep their own data.
@@ -167,9 +167,9 @@ function livePanel(){
   return panel({title:'Live sync'},h('form',{class:'pbody stack',novalidate:true,onsubmit:async e=>{e.preventDefault();err.textContent='';
       let c;try{c=Live.readConfig(conf.value)}catch(x){err.textContent=x.message;conf.focus();return}
       if(!mail.value.trim()||!pass.value){err.textContent='Enter the email and password of the user you created in Firebase.';mail.focus();return}
-      go.disabled=true;
+      go.disabled=true;if(HOST)await HOST.ask('netAllow').catch(()=>{});
       try{c=await Live.signIn(net,c,mail.value.trim(),pass.value)}
-      catch(x){err.textContent=x.code==='login'?'Email or password is not right.':x.code==='offline'?'Firebase could not be reached. Nothing was changed.':x.code==='app'?LWHY.app[0].toUpperCase()+LWHY.app.slice(1)+'.':'Firebase did not accept these settings. '+(x.message||'');go.disabled=false;return}
+      catch(x){err.textContent=x.code==='login'?'Email or password is not right.':x.code==='offline'?'Firebase could not be reached. Nothing was changed.':['app','allow','denied'].includes(x.code)?LWHY[x.code][0].toUpperCase()+LWHY[x.code].slice(1)+'.':'Firebase did not accept these settings. '+(x.message||'');go.disabled=false;return}
       pass.value='';liveOff();put(LIVE,JSON.stringify(c));if(!text(LIVE)){err.textContent='This browser does not allow saving.';go.disabled=false;return}
       document.activeElement?.blur();goLive();App.redraw();toast('Live sync is on')}},
     h('p',null,'A change on one device appears on the others in about a second. It runs in a free Firebase database that belongs to you alone.'),
