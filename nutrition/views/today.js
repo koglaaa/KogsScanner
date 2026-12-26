@@ -63,7 +63,8 @@ const stateText=x=>x.ok?'Eaten, nutrition not logged':x.kind==='cook'&&x.done?'C
 const cookedLot=r=>r&&KN.stock(P.st(),App.today()).find(s=>s.lot.kind==='batch'&&s.lot.recipeId===r.id&&s.state!=='blocked'&&s.q>=1);
 function logPlanned(x){
   const r=recipeOf(x);
-  // without a recipe there is nothing to take values from, so they are asked for
+  // without a recipe there is nothing to take values from: one click logs the meal, "Add nutrition" then asks for them
+  if(!r&&!x.ok)return run({t:'diary.add',d:x.d,meal:x.meal,slot:x.slot,name:x.name,n:{}},{say:`Added to ${P.MEAL[x.meal].toLowerCase()}`});
   if(!r)return quickSheet(x.d,x.meal,{name:x.name,slot:x.slot});
   const lot=cookedLot(r),from=lot?{lotId:lot.lot.id,q:1,u:'portion'}:{recipeId:r.id,q:1,u:'portion'};
   return run({t:'diary.add',d:x.d,meal:x.meal,slot:x.slot,...from},{say:`Added to ${P.MEAL[x.meal].toLowerCase()}`+(lot?', 1 portion taken from the pantry':'')});

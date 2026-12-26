@@ -450,6 +450,8 @@ mark{background:none;color:inherit;font-weight:700}
 /* ---- inside Morrow (host.js): the sections are tabs on top, the logo and the way out belong to Morrow ---- */
 [data-theme] #page{max-width:none;padding:0 8px 24px}
 @media(min-width:1000px){[data-theme] body.stands #page{padding-bottom:0}}
+/* the space of the scrollbar lies in the margin, so that the cards end where the head of Morrow ends */
+@media(min-width:1000px){html[data-theme]{scrollbar-width:thin}[data-theme] body:not(.stands) #page{padding-right:2px}}
 [data-theme] body{background:transparent}
 [data-theme] #nav{position:sticky;top:0;bottom:auto;height:auto;display:flex;flex-direction:row;gap:22px;padding:0;border:0;box-shadow:inset 0 -1px var(--line);background:var(--ground);overflow-x:auto;scrollbar-width:none}
 [data-theme] #nav{margin:0 8px}
@@ -493,7 +495,7 @@ mark{background:none;color:inherit;font-weight:700}
 .water .bar i{display:block;height:100%;border-radius:inherit;background:#2b7fae;transition:width .3s}
 [data-theme=dark] .water .bar i{background:#6fbbe3}
 .water .btns{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.water .btn{padding-inline:6px;white-space:nowrap}
+#page .water .btns>.btn{min-width:0;padding-inline:6px;white-space:nowrap}
 /* ---- shopping in a wide window: a toolbar that stays, the list below it in columns by department ---- */
 .shopbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .shopbar form{flex:1 1 18rem}
