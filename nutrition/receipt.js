@@ -439,6 +439,35 @@ function rid(parsed) {
   return 'r:' + hash(s, 2166136261) + hash(s, 40389);
 }
 
+// "BIO MILCH 1L" is the milk on the list: all its words are there, and it ends with the same one
+const words = s => KN.normName(s).replace(/\d+([.,]\d+)?\s*(kg|g|ml|cl|l|er|x|%)?(?=\s|$)/g, ' ').split(/[^\p{L}]+/u).filter(w => w.length > 2);
+function like(printed, wanted) {
+  const have = words(printed), w = words(wanted);
+  return w.length > 0 && w.at(-1) === have.at(-1) && w.every(x => have.includes(x));
+}
+
+// Which lines of a receipt were already bought by hand (moved to Pantry before the receipt was there). One purchase answers
+// one line. Result: per row the buy, or null. A row with `apart` was said to be bought a second time.
+function handBuys(state, rows, d) {
+  const used = new Set(), hand = Object.values(state.buys).filter(b => !b.rid && b.cents === null);
+  const free = what => KN.boughtByHand(state, what, d).find(b => !used.has(b.id));
+  // sure ones first, so that a guess never takes the purchase of a sure one
+  const out = rows.map(r => {
+    const b = r.apart || isDeposit(r.printed || r.name) ? null : free({ foodId: r.foodId, name: r.name });
+    if (b) used.add(b.id);
+    return b || null;
+  });
+  rows.forEach((r, n) => {
+    if (out[n] || r.apart || isDeposit(r.printed || r.name)) return;
+    for (const h of hand) {
+      if (used.has(h.id) || !(like(r.printed || r.name, h.name) || like(r.name, h.name))) continue;
+      const b = free({ foodId: h.foodId, name: h.name });
+      if (b) { used.add(b.id); out[n] = b; return; }
+    }
+  });
+  return out;
+}
+
 function propose(state, parsed) {
   const own = Object.prototype.hasOwnProperty;
   const byName = new Map(Object.values(state.foods).map(f => [KN.markId(f.name), f]));
@@ -447,13 +476,7 @@ function propose(state, parsed) {
   const open = Object.values(state.shop).filter(i => !i.bought);
   const settled = new Set();
   // exact names go first, so that a guess never takes the item of a sure one
-  const guess = it => {
-    if (it.want) return i => KN.markId(i.name) === KN.markId(it.want);
-    // "BIO MILCH 1L" is the milk on the list: all its words are there, and it ends with the same one
-    const words = s => KN.normName(s).replace(/\d+([.,]\d+)?\s*(kg|g|ml|cl|l|er|x|%)?(?=\s|$)/g, ' ').split(/[^\p{L}]+/u).filter(w => w.length > 2);
-    const have = words(it.name);
-    return i => { const w = words(i.name); return w.length > 0 && w.at(-1) === have.at(-1) && w.every(x => have.includes(x)); };
-  };
+  const guess = it => (it.want ? i => KN.markId(i.name) === KN.markId(it.want) : i => like(it.name, i.name));
   const rows = parsed.items.map(it => {
     const key = KN.markId(it.name);
     const mark = state.marks && own.call(state.marks, key) ? state.marks[key] : null;
@@ -485,6 +508,6 @@ function propose(state, parsed) {
   return rows;
 }
 
-const Receipt = { linesFromItems, parse, isFood, isKept, isDeposit, guessLoc, rid, propose };
+const Receipt = { linesFromItems, parse, isFood, isKept, isDeposit, guessLoc, rid, propose, like, handBuys };
 if (typeof module !== 'undefined' && module.exports) module.exports = Receipt; else root.Receipt = Receipt;
 })(typeof self !== 'undefined' ? self : this);

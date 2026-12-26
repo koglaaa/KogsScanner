@@ -21,10 +21,16 @@ function build(){
   els={find,root:h('div',{class:'cols c2'},h('div',{class:'stack'},label,box,msg),
     h('section',{class:'panel'},h('div',{class:'phead'},h('h2',null,'Or search by number or name')),h('div',{class:'pbody stack finder'},find.form,find.out)))};
 }
+// below 1000 px the page is one screen of its own, see phone-scan.js
+let onPhone=false;
 Views.scan={
-  render(){build();return{title:'Scan',body:els.root}},
-  enter(){cam.start(true)},
-  update(){if(!els.find.input.value)els.find.show()},
-  leave(){cam?.destroy();cam=null}
+  render(){
+    onPhone=!App.wide();if(onPhone)return PhoneScan.render();
+    build();return{title:'Scan',body:els.root}},
+  enter(){if(onPhone)PhoneScan.enter();else cam.start(true)},
+  update(){
+    if(onPhone===App.wide()){this.leave();App.redraw();this.enter();return} // the window crossed the width of the other layout
+    if(onPhone)PhoneScan.update();else if(!els.find.input.value)els.find.show()},
+  leave(){PhoneScan.leave();cam?.destroy();cam=null}
 };
 })();

@@ -269,3 +269,21 @@ test('a receipt finds what is on the shopping list, by the reader\'s word or by 
   const next = Receipt.propose(b.s, parse(['SPAR', 'HUEHNERFILET 250G  4,00', 'SUMME 4,00']))[0];
   assert.deepEqual([next.name, !!next.itemId], ['Chicken breast', true]);
 });
+
+test('a receipt after "Move to Pantry" joins the purchase made by hand: no second stock, only the price', () => {
+  let state = KN.apply({ v: 1, rev: 0, profile: {}, foods: {}, diary: {}, lots: {}, moves: {}, recipes: {}, shop: {}, buys: {}, hints: {}, tomb: {}, marks: {}, done: [] }, { id: 'a', t: 'shop.add', items: [{ name: 'Milch', q: 1, u: 'l' }] }, 1).state;
+  const itemId = Object.keys(state.shop)[0];
+  state = KN.apply(state, { id: 'b', t: 'shop.buy', itemId, q: 1, u: 'l', d: today, stock: { loc: 'fridge' } }, 2).state;
+  const [buy] = Object.values(state.buys), lots = Object.keys(state.lots).length;
+  const rows = [{ name: 'BIO MILCH 1L', printed: 'BIO MILCH 1L', foodId: null }, { name: 'BIO MILCH 1L', printed: 'BIO MILCH 1L', foodId: null }, { name: 'PFAND', printed: 'PFAND' }];
+  assert.deepEqual(Receipt.handBuys(state, rows, today).map(b => b && b.id), [buy.id, null, null], 'one purchase answers one line');
+  assert.equal(Receipt.handBuys(state, [{ ...rows[0], apart: true }], today)[0], null, 'bought again stays a second purchase');
+  assert.equal(Receipt.handBuys(state, [rows[0]], '2027-01-05')[0], null, 'a later week is another purchase');
+  const op = { id: 'c', t: 'receipt.add', rid: 'r:x', kind: 'receipt', store: 'Billa', d: today, rows: [{ name: 'BIO MILCH 1L', printed: 'BIO MILCH 1L', cents: 129, count: 1, q: 1000, u: 'ml', stock: true, loc: 'fridge', foodId: null, itemId: null, buyId: buy.id }] };
+  const next = KN.apply(state, op, 3).state;
+  assert.equal(Object.keys(next.lots).length, lots);
+  assert.equal(Object.keys(next.buys).length, 1);
+  assert.deepEqual([next.buys[buy.id].cents, next.buys[buy.id].store, next.buys[buy.id].rid], [129, 'Billa', 'r:x']);
+  assert.equal(KN.hasReceipt(next, 'r:x'), true);
+  assert.equal(Receipt.handBuys(next, [rows[0]], today)[0], null, 'a purchase with a receipt is not offered again');
+});
