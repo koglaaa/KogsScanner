@@ -11,7 +11,7 @@ const Plan={
   at:(d,meal)=>st().plan?.[`slot~${d}.${meal}`]||null, // also skipped (kind none)
   day:d=>st().plan?.[`day~${d}`]||null, // {cover: how breakfast, lunch and dinner are covered, cal: [{t, name}]}
   prep:()=>Object.values(st().plan||{}).filter(x=>x.id.startsWith('prep~')&&x.d>=App.today()).sort((a,b)=>(a.d+a.from).localeCompare(b.d+b.from))[0]||null,
-  set:(d,meal,x,say)=>App.run({t:'plan.set',d,meal,...x},{say}),
+  set:(d,meal,{t,...x},say)=>App.run({t:'plan.set',d,meal,...x,time:t},{say}),
   move:(from,to,say)=>App.run({t:'plan.move',from,to},{say}),
   water:d=>({...KN.water(st(),d),target:st().profile.waterTarget||TARGET,glasses:[st().profile.glassS||250,st().profile.glassL||500]}),
   drink:(d,ml,say)=>App.run({t:'water.add',d,ml},{say}),

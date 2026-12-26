@@ -124,7 +124,7 @@ function open(id){
 
 function empty(){
   return panel(null,h('div',{class:'pbody stack'},h('p',{class:'soft'},'Nothing in the pantry yet.'),
-    h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn wide',href:'#scan'},icon('scan'),'Scan a barcode'),btn('Search by name',()=>Pantry.add(),'wide',{key:'name'})));
+    h('a',{class:'btn main wide',href:'#receipt'},icon('receipt'),'Add a receipt'),h('a',{class:'btn wide',href:'#scan',onclick:()=>{App.scanFor={goal:'pantry',label:'Adding to your pantry',back:'#pantry'}}},icon('scan'),'Scan a barcode'),btn('Search by name',()=>Pantry.add(),'wide',{key:'name'})));
 }
 
 window.PhonePantry={

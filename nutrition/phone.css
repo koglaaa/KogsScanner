@@ -1,0 +1,29 @@
+/* Shared pieces of the phone pages, see views/phone.js. The pages have files of their own: phone-today, phone-store, phone-cook. */
+@media(max-width:999.9px){
+#notice{display:flex;align-items:center;justify-content:space-between;gap:8px}
+body.example #notice{padding:0 4px 0 12px;min-height:36px;margin-bottom:8px;border-radius:12px;font-size:.8125rem}
+body.example #notice .txt{min-height:44px;margin-block:-4px}
+/* pages that fit one screen: body.fit is set by a view that returns {fit:true}. What is inside #main shares the height. */
+body.fit{overflow:hidden}
+body.fit #page{height:100dvh;padding-bottom:0;display:flex;flex-direction:column}
+body.fit #main{flex:1;min-height:0;display:flex;flex-direction:column;padding-bottom:calc(var(--nav) + var(--sab) + 22px)}
+}
+.smark{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px;height:44px;padding:0 10px;border:0;border-radius:22px;background:none;color:var(--soft);font-size:.75rem;font-weight:600}
+.smark .ico{width:18px;height:18px}
+.smark[data-s=ok] .ico{color:var(--green)}
+.smark[data-s=offline]{color:var(--amber)}.smark[data-s=error]{color:var(--red)}
+.smark[data-s=busy] .ico{opacity:0;animation:smark .2s .6s forwards,smturn 1.4s .6s linear infinite}
+@keyframes smark{to{opacity:.7}}@keyframes smturn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.smark[data-s=busy] .ico{animation:smark .2s .6s forwards}}
+.acts{display:grid;gap:0;margin-inline:-4px}
+.act{display:flex;align-items:center;gap:14px;min-height:54px;padding:8px 4px;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.act:first-child{border-top:0}
+.act:active{background:var(--press)}
+.act .ico{width:40px;height:40px;padding:10px;border-radius:50%;background:var(--fill);color:var(--ink)}
+.act b{display:block;font-weight:500}.act small{display:block;color:var(--soft);font-size:.8125rem;line-height:1.3}
+.act.red{color:var(--red)}.act.red .ico{color:var(--red)}
+.pchips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--gap)*-1);padding-inline:var(--gap)}
+.pchips::-webkit-scrollbar{display:none}
+.pchips button{flex:none;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--panel);font-size:.875rem;font-weight:500;transition:background-color .15s,color .15s}
+.pchips button[aria-pressed=true]{background:var(--green-wash);border-color:transparent;color:var(--green-ink);font-weight:600}
+.pchips small{font-size:.8125rem;color:var(--soft);font-weight:500}

@@ -656,3 +656,11 @@ test('quick add of the shopping list: amounts in German and English, several at 
   for (const [typed, want] of Object.entries(cases)) assert.equal(one(typed), want, typed);
   assert.equal(one('6 Eier, 2x Mozzarella\nButter;Brot 1 Stk'), 'Eier|6|pc;Mozzarella|2|pc;Butter|null|null;Brot|1|pc');
 });
+
+test('plan.set keeps the time of day, which travels as time because t is the operation', () => {
+  const set = (state, op) => KN.apply(state, { id: 'o' + state.rev, ...op }, NOW).state;
+  let s = set(empty(), { t: 'plan.set', d: '2026-12-26', meal: 'dinner', kind: 'out', name: 'Café', time: '19:00' });
+  assert.equal(s.plan['slot~2026-12-26.dinner'].t, '19:00');
+  s = set(s, { t: 'plan.set', d: '2026-12-26', meal: 'lunch', kind: 'quick', name: 'Bread' });
+  assert.equal(s.plan['slot~2026-12-26.lunch'].t, undefined);
+});

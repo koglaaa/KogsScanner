@@ -1218,7 +1218,7 @@ const OPS = {
     const row = {
       id, d, meal: m, slot: `${d}.${m}`, kind: op.kind, name: recipe ? recipe.name : text(op.name), recipeId: recipe ? recipe.id : null,
       portions: op.portions ? positive(op.portions) : null, batch: op.batch || (op.kind === 'cook' ? `kn-${d}-${m}-${op.id}`.replace(/[^\w-]/g, '-') : null),
-      cook: op.kind === 'cook' ? d : op.cook || null, ...(op.t && { t: op.t }), want: true
+      cook: op.kind === 'cook' ? d : op.cook || null, ...(text(op.time) && { t: text(op.time) }), want: true
     };
     tx.put('plan', { ...row, at: old ? old.at : tx.now, up: Math.max(tx.now, (old?.up || 0) + 1) });
     if (old && old.recipeId !== row.recipeId) releaseNeeds(tx, old);

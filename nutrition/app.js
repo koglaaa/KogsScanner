@@ -128,7 +128,7 @@ function parseHash(){
   return Views[name]?[name,...args]:['today'];
 }
 function nav(){
-  const on=cur==='setup'?'more':cur==='receipt'?'pantry':cur;
+  const on=cur==='setup'?'more':cur==='receipt'?WIDE.matches?'pantry':'scan':cur;
   const items=NAV.map(([k,t])=>h('a',{href:'#'+k,class:k==='scan'?'scan':k==='week'||k==='more'?'wide':null,'aria-current':on===k?'page':null},icon(k),t));
   $('nav').replaceChildren(...HOST?[]:[h('span',{class:'brand'},h('img',{src:'logo.webp',class:'onlylight',alt:'Morrow Table',width:821,height:108}),h('img',{src:'logo-dark.webp',class:'onlydark',alt:'Morrow Table',width:821,height:108}))],...items);
 }
@@ -143,7 +143,7 @@ function draw(keep){
   const at=new Map([...document.querySelectorAll('[data-pane]')].map(p=>[p.dataset.pane,p.scrollTop]));
   view.kept=!keep; // the view may reuse what it has drawn: only the address changed, not the data
   const r=view.render(...args);
-  document.body.classList.toggle('stands',!!r.stands);
+  document.body.classList.toggle('stands',!!r.stands);document.body.classList.toggle('fit',!!r.fit);
   document.title=(r.title?r.title+' – ':'')+'Morrow Table';
   const gear=h('a',{class:'ib gear',href:'#more','aria-label':'More',key:'gear'},icon('more'));
   $('head').replaceChildren(...(r.head||[h('h1',null,r.title)]),...(r.actions||[]),...(name==='more'||r.plain?[]:[gear]));
@@ -168,7 +168,7 @@ function route(){
 let late=false;
 const typing=()=>{const a=document.activeElement;return a&&$('main').contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea')&&a.value!==''};
 const refresh=(_,remote)=>{notice();if(!view)return;
-  if(remote===true&&typing()){late=true;return} // a change from elsewhere must not wipe what is being typed
+  if(remote===true&&typing()&&!view.keepsTyping?.()){late=true;return} // a change from elsewhere must not wipe what is being typed
   late=false;if(view.update)view.update();else draw(true)};
 const go=hash=>{if(loc.hash===hash)route();else loc.hash=hash};
 const swap=hash=>HOST?loc.swap(hash):history.replaceState(null,'',hash); // changes the address only
@@ -229,6 +229,11 @@ function safeStorage(){
   try{localStorage.getItem('x');return localStorage}
   catch{const m=new Map();return{getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)}}
 }
-window.App={h,icon,uid,sheet,closeAll,toast,run,Views,start,go,swap,loc,notice,refresh,redraw:()=>draw(true),wide:()=>WIDE.matches,paneTop,off:null,date:null,scanFor:null,
+// Small things a page wants to find again after a reload: a filter, the step of a recipe. On this device only, never synced.
+// In the example they last as long as the page.
+const small=new Map();
+function saved(k){try{return JSON.parse(Store.isExample?small.get(k)??null:localStorage.getItem('kogsnutrition-ui-'+k))}catch{return null}}
+function save(k,v){try{const t=JSON.stringify(v);if(Store.isExample)v==null?small.delete(k):small.set(k,t);else if(v==null)localStorage.removeItem('kogsnutrition-ui-'+k);else localStorage.setItem('kogsnutrition-ui-'+k,t)}catch{}}
+window.App={saved,save,h,icon,uid,sheet,closeAll,toast,run,Views,start,go,swap,loc,notice,refresh,redraw:()=>draw(true),wide:()=>WIDE.matches,paneTop,off:null,date:null,scanFor:null,
   today:()=>KN.ymd(new Date()),day:()=>App.date||App.today(),get sheets(){return stack.length},topSheet:()=>stack.at(-1)};
 })();

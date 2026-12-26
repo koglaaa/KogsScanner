@@ -156,7 +156,7 @@ async function start(){
   try{for(const r of await disk.all('card'))cards.set(r.id,r.data)}catch{}
   if(!Store.isExample)try{for(const r of await pictures())if(r.data)old.set(r.id,r.data)}catch{}
   emit(true);
-  if(!ask)for(const t of await disk.all('todo').catch(()=>[]))await finish({...t,file:new File([t.bytes],t.name,{type:t.type})}).catch(()=>{}).then(()=>disk.del('todo',t.id)).catch(()=>{});
+  if(!ask&&!Store.isExample)for(const t of await disk.all('todo').catch(()=>[]))await finish({...t,file:new File([t.bytes],t.name,{type:t.type})}).catch(()=>{}).then(()=>disk.del('todo',t.id)).catch(()=>{});
   // covers of the version before this one become records of their own; the example inside Morrow keeps nothing
   if(!example)for(const [id,data] of old)if(Store.state.recipes[id]&&!row('cover:'+id)&&!Store.state.tomb['cover:'+id])await add({kind:'cover',ref:id,file:data,title:Store.state.recipes[id].name}).catch(()=>{});
   // the data may have learned of a new picture
