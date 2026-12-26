@@ -15,7 +15,7 @@ function net(dev){
 }
 function device(server,saved={}){
   const dev={s:saved.s||empty(),box:saved.box||[],cur:saved.cur||0,off:false,n:0};
-  const cfg=saved.cfg||{apiKey:'k',url:DB||server.url,uid:'lukas',refresh:'refresh-1',api:{auth:server.url+'/auth',token:server.url+'/token'}};
+  const cfg=saved.cfg||{apiKey:'k',url:DB||server.url,uid:'person',refresh:'refresh-1',api:{auth:server.url+'/auth',token:server.url+'/token'}};
   const n=net(dev),ns=server.ns;if(DB){const send=n.send,stream=n.stream;const at=u=>u.startsWith(DB)?u+'&ns='+ns:u;n.send=(u,x)=>send(at(u),x);n.stream=(u,x)=>stream(at(u),x)}
   dev.live=Live.create({cfg,net:n,read:()=>dev.s,take:s=>{dev.s=s},outbox:{load:()=>dev.box,save:k=>{dev.box=k}},cursor:{load:()=>dev.cur,save:x=>{dev.cur=x}},onStatus:x=>{dev.status=x}});
   dev.do=(t,x={})=>{const r=KN.apply(dev.s,{t,id:`op-${++space}`,...x},Date.now());dev.live.changed(KN.changedKeys(dev.s,r.state));dev.s=r.state;return r.result};
@@ -102,3 +102,12 @@ test('configuration and events',()=>{
   const got=[],r=Live.reader((t,d)=>got.push([t,d]));r('event: pu');r('t\ndata: {"a"');r(':1}\n\nevent: keep-alive\ndata: null\n\n');assert.deepEqual(got,[['put','{"a":1}'],['keep-alive','null']]);
   for(const k of ['shop|a.b/c#$[]','marks|m:Öl 5%'])assert.equal(Live.dec(Live.enc(k)),k);
 });
+
+if(!DB)test('a record that the database refuses waits alone, everything else goes on',()=>pair(async(a,b,server)=>{
+  server.refuse=/Odd/;for(let i=0;i<9;i++)a.do('shop.add',item(i===4?'Odd':'Item '+i,1,'pc'));
+  await until(()=>Object.keys(b.s.shop).length===8,'the other eight');await until(()=>a.status.code==='refused','says so');assert.equal(a.box.length,1);
+  a.do('shop.add',item('Later',1,'pc'));await until(()=>find(b,'Later'),'still sends');
+  server.refuse=null;a.do('shop.edit',{itemId:find(a,'Odd').id,name:'Even'});await until(()=>find(b,'Even'),'repaired');await quiet(a,b);assert.equal(a.status.state,'ok');
+  // rules that let nothing through are named as such
+  b.go(true);await wait(20);server.refuse=/./;b.do('shop.add',item('x',1,'pc'));b.go(false);await until(()=>b.status.code==='rules','the rules');
+}));

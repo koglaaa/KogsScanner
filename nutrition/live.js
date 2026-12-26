@@ -6,7 +6,7 @@
 (function(root){'use strict';
 const KN=typeof module!=='undefined'&&module.exports?require('./core.js'):root.KN;
 const fail=(code,text)=>Object.assign(new Error(text||code),{code});
-const FIRST=['shop','buys','lots','moves','diary','water','tomb','plan'],SOON=250,CHUNK=300,FRESH=300000,OVERLAP=10000,SILENT=75000;
+const FIRST=['shop','buys','lots','moves','diary','water','tomb','plan'],SOON=250,CHUNK=300,FRESH=300000,OVERLAP=10000,SILENT=75000,CALM=3000;
 // characters that a key of the database may not have
 const enc=k=>encodeURIComponent(k).replace(/\./g,'%2E');
 const dec=k=>decodeURIComponent(k);
@@ -36,7 +36,8 @@ async function signIn(net,cfg,email,password){
 function create(o){
   const {cfg,net}=o,now=o.now||Date.now;
   const out=new Set(o.outbox.load()),seen=new Map(); // seen: record key → text the server has, as far as heard in this session
-  let on=false,token=null,line=null,lineNo=0,sending=null,timer=0,retry=0,wait=1000,watch=0,heard=0,ready=false,cursor=o.cursor.load()||0,last={state:'off'};
+  let on=false,token=null,line=null,lineNo=0,sending=null,timer=0,retry=0,wait=1000,limit=CHUNK,calm=0,watch=0,heard=0,ready=false,cursor=o.cursor.load()||0,last={state:'off'};
+  const bad=new Set();let good=false; // bad: records the database refuses; they wait here, and nothing waits for them
   const tell=x=>{const next={...last,...x,pending:out.size};if(KN.plain(next)===KN.plain(last))return;last=next;o.onStatus?.(last)};
   const keep=()=>o.outbox.save([...out]);
   const base=()=>`${cfg.url}/u/${encodeURIComponent(cfg.uid)}/r.json`;
@@ -70,16 +71,23 @@ function create(o){
       if(next!==mine)for(const key of KN.changedKeys(mine,next))if(!same(next,key))out.add(key);
       if(out.size||had!==out.size)keep();
     }
+    // a stock and its changes may come in several pieces: it is put right once nothing more arrives
+    if(got.some(([k])=>/^(moves|lots|diary|tomb)\|/.test(k))){clearTimeout(calm);calm=setTimeout(mend,CALM)}
     // kept only after everything was taken in; the overlap is for writes that the server finished out of order
     if(top>cursor){cursor=top;o.cursor.save(cursor)}
+  }
+  function mend(){
+    if(!on)return;const mine=o.read(),next=KN.repair(mine);if(next===mine)return;
+    o.take(next);changed(KN.changedKeys(mine,next));
   }
   const known=(s,key)=>KN.record(s,key)!=null;
   const same=(s,key)=>seen.has(key)&&seen.get(key)===KN.recordText(key,KN.record(s,key));
 
   // ---- out ----
-  const urgent=()=>[...out].some(k=>FIRST.includes(k.slice(0,k.indexOf('|'))));
+  const due=()=>[...out].filter(k=>!bad.has(k));
+  const urgent=()=>due().some(k=>FIRST.includes(k.slice(0,k.indexOf('|'))));
   function changed(keys){ // before the document is saved
-    let n=0;for(const k of keys)if(!out.has(k)){out.add(k);n++}
+    let n=0;for(const k of keys)bad.delete(k);for(const k of keys)if(!out.has(k)){out.add(k);n++}
     if(n)keep();
     if(on)queue();
     tell({});
@@ -87,33 +95,42 @@ function create(o){
   function queue(){if(sending)return;clearTimeout(timer);timer=setTimeout(send,urgent()?0:SOON)}
   function send(){
     clearTimeout(timer);
-    if(!on||!ready||sending||!out.size)return sending;
+    if(!on||!ready||sending||!due().length)return sending;
     return sending=(async()=>{
       tell({state:'busy'});
       try{
-        while(on&&out.size){
+        while(on&&due().length){
           const s=o.read(),order=k=>{const i=FIRST.indexOf(k.slice(0,k.indexOf('|')));return i<0?99:i};
-          const keys=[...out],now1=keys.length>CHUNK?keys.sort((a,b)=>order(a)-order(b)).slice(0,CHUNK):keys;
+          const keys=due(),now1=keys.length>limit?keys.sort((a,b)=>order(a)-order(b)).slice(0,limit):keys;
           const body={},texts=new Map();
           for(const k of now1){const r=KN.record(s,k);if(r==null){out.delete(k);continue}texts.set(k,KN.recordText(k,r));body[enc(k)]={s:{'.sv':'timestamp'},j:ascii(JSON.stringify(r))}}
           if(!texts.size){keep();continue}
           const t=now(),r=await net.send(`${base()}?auth=${encodeURIComponent(await auth())}&print=silent`,{method:'PATCH',type:'application/json',body:JSON.stringify(body)}).catch(e=>{throw e.code?e:fail('offline')});
-          if(r.status===401){token=null;throw fail(/permission/i.test(r.text)?'rules':'offline')}
-          if(r.status>=400)throw fail(r.status===403?'rules':r.status===413||r.status===400?'refused':'offline');
+          if(r.status>=400){
+            const no=/permission/i.test(r.text)||r.status===403;if(r.status===401&&!no)token=null;
+            if(!no&&r.status!==400&&r.status!==413)throw fail('offline');
+            // one record can spoil a whole delivery: smaller ones find it. Nothing gets through: then it is the rules
+            if(texts.size>1){limit=Math.max(1,texts.size>>1);continue}
+            const [k]=texts.keys();bad.add(k);
+            if(!good&&(bad.size>2||!due().length)){bad.clear();limit=CHUNK;token=null;throw fail(no?'rules':'refused')}
+            continue;
+          }
+          good=true;limit=Math.min(CHUNK,limit*2);
           const after=o.read();
           for(const [k,x] of texts){seen.set(k,x);if(KN.recordText(k,KN.record(after,k))===x)out.delete(k)}
           keep();last.ms=now()-t;
         }
-        wait=1000;tell({state:'ok',at:now(),code:null});
+        wait=1000;if(bad.size)console.warn('refused by the database:',[...bad].map(k=>k.slice(0,k.indexOf('|'))));
+        tell(bad.size?{state:'error',at:now(),code:'refused'}:{state:'ok',at:now(),code:null});
       }catch(e){broken(e)}
       finally{sending=null}
-      if(on&&ready&&out.size&&last.state==='ok')queue();
+      if(on&&ready&&due().length&&last.state==='ok')queue();
     })();
   }
 
   // ---- the open line ----
   async function open(){
-    clearTimeout(retry);line?.close();line=null;ready=false;const no=++lineNo;
+    clearTimeout(retry);line?.close();line=null;ready=good=false;const no=++lineNo;
     if(!on)return;
     tell({state:'busy'});
     try{
@@ -133,7 +150,7 @@ function create(o){
           }catch(e){console.error(e);return broken(fail(e.code==='full'?'full':'error'))}
           if(!ready){ // the first event is everything since last time: now it is known what is new here
             ready=true;wait=1000;if(!cfg.sent){everything();cfg.sent=true;o.onCfg?.(cfg)}tell({state:'ok',at:now(),code:null});
-          }else tell({state:out.size?'busy':'ok',at:now()});
+          }else tell(bad.size?{}:{state:out.size?'busy':'ok',at:now()});
           if(out.size)send();
         },
         end(code){if(no===lineNo)broken(fail(code||'offline'))}});
@@ -152,7 +169,7 @@ function create(o){
   }
   return{
     start(){if(on)return;on=true;open()},
-    stop(){on=false;lineNo++;line?.close();line=null;clearTimeout(retry);clearTimeout(timer);clearInterval(watch)},
+    stop(){on=false;lineNo++;line?.close();line=null;clearTimeout(retry);clearTimeout(timer);clearTimeout(calm);clearInterval(watch)},
     // the app is in front again or the network is back: the phone may have cut the line without a word
     wake(){if(!on)return;if(!line||!ready||now()-heard>35000){wait=1000;open()}else send()},
     changed,everything,

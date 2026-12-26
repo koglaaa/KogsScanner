@@ -398,33 +398,47 @@ function pickLots(state, foodId, q, u, today) {
 /* ---------- the shopping list on several devices ----------
    Two devices may change the same line at once: one ticks it, the other wants more of it. So each field of a changed line
    remembers when it changed (`f`), and its amount is kept as one typed amount plus what was added to it:
-     a = {q, u, t: when it was typed, p: {id: [q, u, t]}: additions, s: ids of the additions that are already in q}
-   `q` and `u` of the line always show the sum. A line without `f` and `a` has not been changed since it was made. */
+     a = {q, u, t: when it was typed, p: {id: [q, u, t]}: additions, s: ids of the additions and purchases already in q}
+     g = {id of the purchase: [q, u, t]}: how much of the line was bought
+   `q` and `u` of the line show what is still open (once all is bought: what it was). So something added on one device while
+   the line was bought on another stays open. A line without `f` and `a` has not been changed since it was made. */
 const SHOP_FIELDS = ['name', 'foodId', 'aisle', 'need', 'src', 'checked', 'bought', 'plan'];
-const newest = r => Math.max(r.a ? r.a.t : 0, ...Object.values(r.f || {}), ...Object.values(r.a?.p || {}).map(x => x[2]));
+const newest = r => Math.max(r.a ? r.a.t : 0, ...Object.values(r.f || {}), ...[...Object.values(r.a?.p || {}), ...Object.values(r.g || {})].map(x => x[2]));
+const counted = r => [...Object.keys(r.a?.p || {}), ...Object.keys(r.g || {})].sort();
 function withStamps(r) {
   // an older version of the app changes a line without keeping these stamps: then all of it counts as changed at that time
   if (r.f && r.a && newest(r) === r.up) return r;
-  return { ...r, f: Object.fromEntries(SHOP_FIELDS.map(k => [k, r.up])), a: { q: r.q, u: r.u, t: r.up, p: {}, s: [] } };
+  return { ...r, f: Object.fromEntries(SHOP_FIELDS.map(k => [k, r.up])), a: { q: r.q, u: r.u, t: r.up, p: r.a?.p || {}, s: counted(r) } };
 }
 function sumOf(r) {
   const { q, u, p, s } = r.a;
   const more = Object.entries(p).filter(([id]) => !s.includes(id)).sort(([x], [y]) => (x < y ? -1 : 1));
   let sum = q, un = u;
   for (const [, [n, v]] of more) {
+    if (n === 0) continue; // taken back
     if (sum === null) { sum = n; un = v; continue; }
     const c = n === null ? null : convert(null, n, v, un);
     if (c !== null) sum += c;
   }
-  return { ...r, q: sum === null ? null : r3(sum), u: sum === null ? null : un };
+  const out = { ...r, q: sum === null ? null : r3(sum), u: sum === null ? null : un };
+  const bought = Object.entries(r.g || {}).filter(([id, x]) => !s.includes(id) && x[0] !== 0);
+  if (!bought.length || sum === null) return out;
+  const open = r3(sum - bought.reduce((n, [, [x, v]]) => n + (x === null ? 0 : convert(null, x, v, un) ?? 0), 0));
+  if (open <= 0) return { ...out, bought: true, checked: true };
+  // a tick from before the purchase belonged to what was bought
+  return { ...out, q: open, bought: false, checked: r.bought && r.f.checked <= r.f.bought ? false : r.checked };
 }
-function stamped(record, { plus, ...patch }, up) {
+function stamped(record, { plus, take, ...patch }, up) {
   const old = withStamps(record), f = { ...old.f };
   for (const k of SHOP_FIELDS) if (k in patch) f[k] = up;
   let a = old.a;
   if (plus) a = { ...a, p: { ...a.p, [plus.id]: [plus.q, plus.u, up] } };
-  if ('q' in patch) a = { q: patch.q, u: 'u' in patch ? patch.u : old.u, t: up, p: a.p, s: Object.keys(a.p).sort() };
+  if ('q' in patch) {
+    a = { q: patch.q, u: 'u' in patch ? patch.u : old.u, t: up, p: a.p, s: counted({ ...old, a }) };
+    if (old.g) f.bought = f.checked = up; // typed anew after a purchase: what stands there now counts
+  }
   const next = { ...old, ...patch, f, a, up };
+  if (take) next.g = { ...old.g, [take.id]: [take.q, take.u, up] };
   if (newest(next) < up) f.name = up; // nothing of the above changed: the line itself was touched
   return sumOf(next);
 }
@@ -441,15 +455,22 @@ function mergeLine(one, two) {
     out.f[k] = Math.max(x.f[k], y.f[k]);
   }
   const typed = later([x.a.q, x.a.u, x.a.s], x.a.t, [y.a.q, y.a.u, y.a.s], y.a.t) ? x.a : y.a;
-  const p = { ...x.a.p };
-  for (const [id, v] of Object.entries(y.a.p)) if (!p[id] || later(v, v[2], p[id], p[id][2])) p[id] = v;
-  out.a = { ...typed, p };
+  const both = (m, n) => { const all = { ...m }; for (const [id, v] of Object.entries(n)) if (!all[id] || later(v, v[2], all[id], all[id][2])) all[id] = v; return all; };
+  out.a = { ...typed, p: both(x.a.p, y.a.p) };
+  if (x.g || y.g) out.g = both(x.g || {}, y.g || {});
   out.at = Math.min(x.at, y.at);
   out.up = newest(out);
   return sumOf(out);
 }
 // The same thing written on the list on two devices that did not know of each other becomes one line, as it would on one device.
 function foldLines(merged) {
+  // a line that was joined here lives on elsewhere, ticked for example: then it counts there and no longer in the other line
+  for (const k of Object.values(merged.shop)) for (const [id, [q, u, t]] of Object.entries(k.a?.p || {})) {
+    const own = q !== 0 && !k.a.s.includes(id) && merged.shop[id];
+    if (!own || own.up <= t) continue;
+    const line = merged.shop[k.id], a = { ...line.a, p: { ...line.a.p, [id]: [0, u, own.up] } }, up = Math.max(line.up, own.up);
+    merged.shop[k.id] = sumOf({ ...line, a, up });
+  }
   const open = Object.values(merged.shop).filter(i => !i.checked && !i.bought && !i.plan).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   const kept = [];
   for (const i of open) {
@@ -462,6 +483,51 @@ function foldLines(merged) {
     delete merged.shop[i.id];
     merged.tomb[i.id] = Math.max(i.up, merged.tomb[i.id] || 0);
   }
+}
+
+/* ---------- the other records ----------
+   Two devices may change different things of the same recipe, stock or entry. `f` remembers when each field changed ('*': all
+   that are not named; without `f` everything counts from `up`), and a merge takes the later one of each. Fields that only
+   make sense together share one time, under the name on the right. */
+const GROUP = {
+  foods: { per: 'n' }, buys: { u: 'q' }, recipes: { serves: 'ing', est: 'ing' },
+  lots: { frozen: 'loc', partial: 'n', converted: 'unit', pack: 'unit', unitFrom: 'unit', foodId: 'unit' },
+  diary: { u: 'q', n: 'q', moveIds: 'q', lotId: 'q', meal: 'd', slot: 'd' },
+  marks: { unitFrom: 'pack', sizeFrom: 'one' }
+};
+const timesOf = r => (r.f && Math.max(...Object.values(r.f)) === r.up ? r.f : { '*': r.up }); // an older version leaves `f` behind
+const groupsOf = (name, ...records) => {
+  const all = new Map();
+  for (const r of records) for (const k of Object.keys(r)) {
+    if (['id', 'at', 'up', 'f'].includes(k)) continue;
+    const g = GROUP[name][k] || k;
+    all.set(g, (all.get(g) || new Set()).add(k));
+  }
+  return all;
+};
+const partOf = (r, keys) => plain([...keys].sort().map(k => r[k] ?? null));
+// the same text for the same content
+function tidy(r) {
+  const { f, ...out } = r, t = timesOf(r), named = Object.fromEntries(Object.entries(t).filter(([k, v]) => k === '*' || v !== t['*']));
+  return Object.keys(named).length > 1 ? { ...out, f: named } : out;
+}
+function mergeRecord(name, x, y) {
+  const fx = timesOf(x), fy = timesOf(y), when = (f, g) => f[g] ?? f['*'], f = {}, out = { id: x.id };
+  const groups = groupsOf(name, x, y);
+  for (const g of [...Object.keys(fx), ...Object.keys(fy)]) if (g !== '*' && !groups.has(g)) groups.set(g, new Set());
+  for (const [g, keys] of groups) {
+    const a = when(fx, g), b = when(fy, g), from = a !== b ? (a > b ? x : y) : partOf(x, keys) >= partOf(y, keys) ? x : y;
+    for (const k of keys) if (from[k] !== undefined) out[k] = from[k];
+    f[g] = Math.max(a, b);
+  }
+  return tidy({ ...out, at: Math.min(x.at, y.at), up: Math.max(x.up, y.up), f: { '*': Math.min(...Object.values(f)), ...f } });
+}
+// a changed record with the times of what changed; the old one when nothing did
+function timed(name, old, next, up) {
+  const f = { ...timesOf(old) };
+  let n = 0;
+  for (const [g, keys] of groupsOf(name, old, next)) if (partOf(old, keys) !== partOf(next, keys)) { f[g] = up; n++; }
+  return n ? tidy({ ...next, up, f }) : old;
 }
 
 /* ---------- operations ---------- */
@@ -483,12 +549,18 @@ function draft(state, op, now) {
     start(base) { tx.base = base; serial = 0; },
     put(name, record) {
       if (has(next.tomb, record.id) && next.tomb[record.id] >= record.up) record = { ...record, up: next.tomb[record.id] + 1 };
+      const old = get(next[name], record.id);
+      // a change is always newer than what it changes, also when the clock of the other device was ahead
+      if (old && record.up <= old.up) record = { ...record, up: old.up + 1 };
+      if (GROUP[name]) {
+        const { f, ...bare } = record;
+        record = old ? timed(name, old, bare, record.up) : bare;
+      }
       table(name)[record.id] = record;
       if (has(next.tomb, record.id)) delete table('tomb')[record.id];
       return record;
     },
     create(name, fields) { return tx.put(name, { id: tx.newId(), ...fields, at: now, up: now }); },
-    // a change is always newer than what it changes, also when the clock of the other device was ahead
     update(name, record, patch) {
       const up = Math.max(now, (record.up || 0) + 1);
       return tx.put(name, name === 'shop' ? stamped(record, patch, up) : { ...record, ...patch, up });
@@ -515,11 +587,11 @@ function useFood(tx, id) {
 const knownFood = (tx, id) => (id && findFood(tx.state, id) ? useFood(tx, id) : null);
 
 // The only way stock changes; returns the move id, or null when nothing changes.
-function move(tx, lotId, q, why, ref) {
+function move(tx, lotId, q, why, ref, id) {
   const amount = r3(q);
   if (!amount) return null;
   if (r3(lotQty(tx.state, lotId) + amount) < 0) fail('not_enough', 'There is not that much left.');
-  return tx.create('moves', { lotId, q: amount, why, ref }).id;
+  return tx.put('moves', { id: id || tx.newId(), lotId, q: amount, why, ref, at: tx.now, up: tx.now }).id;
 }
 
 function lotAmount(food, lot, q, u) {
@@ -646,11 +718,15 @@ function addItem(tx, raw) {
   return tx.update('shop', old, { ...(merge.add !== null && { plus: { id: tx.newId(), q: merge.add, u: old.u } }), foodId: old.foodId || item.foodId, need: [...new Set([...old.need, ...item.need])] }).id;
 }
 
-// A smaller purchase leaves the rest on the list; anything else closes the item.
-function settleItem(tx, item, food, q, u) {
+function restOf(item, food, q, u) {
   const got = item.q === null ? null : convert(food, q, u, item.u);
-  const rest = got === null ? 0 : r3(item.q - got);
-  tx.update('shop', item, rest > 0 ? { q: rest, checked: false, ...lessPlanned(item, got) } : { checked: true, bought: true });
+  return got === null ? 0 : r3(item.q - got);
+}
+// A smaller purchase leaves the rest on the list; anything else closes the item.
+function settleItem(tx, item, food, q, u, id) {
+  const got = item.q === null ? null : convert(food, q, u, item.u);
+  if (restOf(item, food, q, u) > 0) tx.update('shop', item, { take: { id, q: got, u: item.u }, checked: false, ...lessPlanned(item, got) });
+  else tx.update('shop', item, { take: { id, q: item.q, u: item.u }, checked: true, bought: true });
 }
 
 /* ---------- what a meal plan needs ----------
@@ -817,8 +893,9 @@ function addRow(tx, row, head) {
     buyId = tx.create('buys', { name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid }).id;
   }
   // what was ticked in the shop is done, whatever size the pack had; else a smaller purchase leaves the rest
-  if (item?.checked) tx.update('shop', item, { bought: true });
-  else if (item) settleItem(tx, item, food, q, u);
+  const took = buyId || `${tx.base}:${item?.id}`;
+  if (item?.checked) tx.update('shop', item, { take: { id: took, q: item.q, u: item.u }, bought: true });
+  else if (item) settleItem(tx, item, food, q, u, took);
   const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }).id : null;
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
@@ -1033,7 +1110,9 @@ const OPS = {
     if (!isNum(q) || q < 0) fail('bad_quantity', 'The amount cannot be negative.');
     const delta = r3(q - lotQty(tx.state, lotId));
     if (why === 'waste' && delta > 0) fail('bad_quantity', 'Throwing away cannot add stock.');
-    move(tx, lotId, delta, why, lotId);
+    // counted on two devices that did not know of each other: one correction, the later one
+    const base = `set:${lotId}:`;
+    move(tx, lotId, delta, why, lotId, base + Object.keys(tx.state.moves).filter(id => id.startsWith(base)).length);
     return { id: lotId };
   },
   'lot.split'(tx, op) {
@@ -1064,6 +1143,8 @@ const OPS = {
     const recipe = need(tx, 'recipes', op.recipeId);
     const portions = positive(op.portions);
     const loc = place(op.loc || 'fridge');
+    // a planned meal that is cooked and eaten on two devices before they met is one meal
+    if (text(op.eat?.slot)) startOnce(tx, 'cook:' + text(op.eat.slot));
     const batchId = tx.newId();
     const sum = sumN((op.uses || []).filter(u => u.q !== 0).map(u => useIngredient(tx, u, batchId)));
     const partial = estNeeded(recipe, sum) ? estSum(estOf(recipe)) : divideSum(sum, portions);
@@ -1126,10 +1207,10 @@ const OPS = {
     const cents = op.cents ?? null;
     if (cents !== null && !(Number.isInteger(cents) && cents >= 0)) fail('bad_input', 'A price is a whole number of cents.');
     const d = needDate(op.d);
-    // the round: a line can be bought in several goes
-    if (item) startOnce(tx, `buy:${item.id}:${Object.values(tx.state.buys).filter(b => b.itemId === item.id).length}`);
+    // the round: a line can be bought in several goes. Different parts of it, bought on two devices, are two purchases
+    if (item) startOnce(tx, `buy:${item.id}:${Object.values(tx.state.buys).filter(b => b.itemId === item.id).length}${restOf(item, food, q, u) > 0 ? ':' + r3(q) + u : ''}`);
     let buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
-    if (item) settleItem(tx, item, food, q, u);
+    if (item) settleItem(tx, item, food, q, u, buy.id);
     const lot = op.stock ? addStock(tx, food, name, op, { ...op.stock, bought: d }) : null;
     const plan = planPart(item, food, q, u, lot);
     if (plan) buy = tx.update('buys', buy, { plan });
@@ -1672,6 +1753,7 @@ function mergeProfile(mine, theirs) {
   return out;
 }
 
+// piece: only some records, and more of them may be on the way; the stock is then put right by repair(), once all are there
 function mergeData(state, file, piece = false) {
   const other = checkFile(file);
   const merged = { ...state, tomb: { ...state.tomb }, moves: { ...state.moves } };
@@ -1687,6 +1769,10 @@ function mergeData(state, file, piece = false) {
       if (mine && name === 'shop') {
         const both = mergeLine(mine, theirs);
         if (plain(both) === plain(withStamps(mine))) continue;
+        table[id] = both;
+      } else if (mine && GROUP[name]) {
+        const both = mergeRecord(name, mine, theirs);
+        if (plain(both) === plain(tidy(mine))) continue;
         table[id] = both;
       } else {
         if (mine && (theirs.up < mine.up || (theirs.up === mine.up && !(plain(theirs) > plain(mine))))) continue;
@@ -1714,7 +1800,7 @@ function mergeData(state, file, piece = false) {
     touched.add(m.lotId);
   }
   const stockChanged = ['moves', 'lots', 'diary'].some(t => Object.keys(other[t]).length) || Object.keys(other.tomb).some(id => has(state.diary, id));
-  if (stockChanged) for (const lotId of repairStock(merged)) touched.add(lotId);
+  if (stockChanged && !piece) for (const lotId of repairStock(merged)) touched.add(lotId);
   for (const lotId of touched) if (has(state.lots, lotId) && merged.lots[lotId] === state.lots[lotId]) counts.changed++;
 
   const profile = mergeProfile(state.profile, other.profile);
@@ -1737,7 +1823,7 @@ function record(state, key) {
   return get(state[table], id);
 }
 // Equal texts mean equal records, also when only one of them remembers the times of its fields.
-const recordText = (key, r) => plain(key.startsWith('shop|') && r ? withStamps(r) : r) ?? '';
+const recordText = (key, r) => plain(!r ? r : key.startsWith('shop|') ? withStamps(r) : has(GROUP, key.slice(0, key.indexOf('|'))) ? tidy(r) : r) ?? '';
 function recordKeys(state) {
   const keys = STORES.flatMap(t => Object.keys(state[t] || {}).map(id => `${t}|${id}`));
   if (Object.keys(state.profile).length) keys.push('profile|me');
@@ -1767,7 +1853,12 @@ function joinRecords(state, records) {
   }
   return mergeData(state, { app: 'KogsNutrition', v: 1, at: 0, state: part }, true).state;
 }
-/* For undo: the state as it is now, but the records of one change as they were before it. */
+function repair(state) {
+  const merged = { ...state, moves: { ...state.moves } };
+  return repairStock(merged).size ? { ...merged, rev: state.rev + 1 } : state;
+}
+/* For undo: the state as it is now without one change. What another device has changed since stays: only fields that still
+   are as the change left them go back. */
 function withoutChange(cur, before, after) {
   const out = { ...cur };
   for (const t of [...TABLES, 'moves']) {
@@ -1776,7 +1867,9 @@ function withoutChange(cur, before, after) {
     const table = { ...cur[t] };
     for (const id of new Set([...Object.keys(x), ...Object.keys(y)])) {
       if (x[id] === y[id]) continue;
-      if (x[id]) table[id] = x[id]; else delete table[id];
+      if (!x[id]) delete table[id];
+      else if (!y[id]) table[id] ||= x[id];
+      else if (table[id]) table[id] = t === 'shop' ? lineBack(x[id], y[id], table[id]) : GROUP[t] ? recordBack(t, x[id], y[id], table[id]) : plain(table[id]) === plain(y[id]) ? x[id] : table[id];
     }
     out[t] = table;
   }
@@ -1788,8 +1881,36 @@ function withoutChange(cur, before, after) {
   }
   return out;
 }
-// a line put back by undo: what differs counts as changed now
-const restamp = (line, cur, up) => (cur ? stamped(cur, { ...Object.fromEntries(SHOP_FIELDS.map(k => [k, line[k]])), q: line.q, u: line.u }, up) : { ...withStamps({ ...line, f: undefined, up }) });
+function recordBack(name, was, then, cur) {
+  const out = { ...cur };
+  for (const [, keys] of groupsOf(name, was, then, cur)) {
+    if (partOf(was, keys) === partOf(then, keys) || partOf(cur, keys) !== partOf(then, keys)) continue;
+    for (const k of keys) if (was[k] === undefined) delete out[k]; else out[k] = was[k];
+  }
+  return out;
+}
+const typedOf = a => plain([a.q, a.u, a.t, a.s]);
+function lineBack(was, then, cur) {
+  const [x, y, z] = [was, then, cur].map(withStamps), out = { ...z };
+  for (const k of SHOP_FIELDS) if (plain(x[k]) !== plain(y[k]) && plain(z[k]) === plain(y[k])) out[k] = x[k];
+  const back = (a, b, c) => { const all = { ...c }; for (const id of Object.keys(b)) if (plain(a[id]) !== plain(b[id]) && plain(c[id]) === plain(b[id])) all[id] = a[id] || [0, b[id][1], b[id][2]]; return all; };
+  const typed = typedOf(x.a) !== typedOf(y.a) && typedOf(z.a) === typedOf(y.a) ? x.a : z.a;
+  out.a = { ...typed, p: back(x.a.p, y.a.p, z.a.p) };
+  if (z.g) out.g = back(x.g || {}, y.g || {}, z.g);
+  return out;
+}
+// what undo put back counts as changed now, and only that
+function restamp(name, r, cur, up) {
+  if (name !== 'shop') return !GROUP[name] ? { ...r, up } : cur ? timed(name, cur, r, up) : tidy({ ...r, f: undefined, up });
+  if (!cur) return withStamps({ ...sumOf(withStamps(r)), f: undefined, g: undefined, a: undefined, up });
+  const old = withStamps(cur), f = { ...old.f };
+  const now = (a, b) => Object.fromEntries(Object.entries(a).map(([id, v]) => [id, plain(v) === plain(b[id]) ? v : [v[0], v[1], up]]));
+  for (const k of SHOP_FIELDS) if (plain(r[k]) !== plain(old[k])) f[k] = up;
+  const out = { ...r, f, a: { ...r.a, t: typedOf(r.a) === typedOf(old.a) ? r.a.t : up, p: now(r.a.p, old.a.p) }, up };
+  if (r.g) out.g = now(r.g, old.g || {});
+  if (newest(out) < up) return cur;
+  return sumOf(out);
+}
 
 /* ---------- the meal plan and water, as the pages read them ---------- */
 const plan = state => Object.values(state.plan || {}).filter(r => r.meal && r.kind !== 'empty').sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal)));
@@ -1830,7 +1951,7 @@ const KN = {
   day, days, week,
   scale, recipeN, recipePortion, missing, suggest, shopText, hints,
   ymd, addDays, monday,
-  exportData, mergeData, record, recordKeys, recordText, changedKeys, joinRecords, withoutChange, restamp, restampProfile, plain, plan, water, boughtByHand, TABLES,
+  exportData, mergeData, record, recordKeys, recordText, changedKeys, joinRecords, repair, withoutChange, restamp, restampProfile, plain, plan, water, boughtByHand, TABLES,
   recipesFromKalender, recipesToKalender,
   normName: norm, markId, hasReceipt, standards, standardFor, product
 };

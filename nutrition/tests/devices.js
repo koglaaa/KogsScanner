@@ -20,7 +20,7 @@ async function world({shots,args=[]}={}){
       await ctx.route('https://script.google.com/**',r=>w.googleDown?r.abort():r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(script.post(JSON.parse(r.request().postData())))}));
       const set={};if(example)set['kogsnutrition-example']='on';else{
         if(profile)set['kogsnutrition-v1']=JSON.stringify({v:1,rev:1,profile,foods:{},diary:{},lots:{},moves:{},recipes:{},shop:{},buys:{},hints:{},tomb:{},marks:{},done:[]});
-        if(sync)set['kogsnutrition-live']=JSON.stringify({apiKey:'k',url:live.url,uid:'lukas',email:'me@example.com',refresh:'refresh-1',api:{auth:live.url+'/auth',token:live.url+'/token'}});
+        if(sync)set['kogsnutrition-live']=JSON.stringify({apiKey:'k',url:live.url,uid:'person',email:'me@example.com',refresh:'refresh-1',api:{auth:live.url+'/auth',token:live.url+'/token'}});
         if(sheet)set['kogsnutrition-sync']=JSON.stringify({url:SCRIPT,key:script.key,rev:0,at:null})}
       const page=await ctx.newPage();page.setDefaultTimeout(8000);page.errors=[];page.name=name;
       page.on('pageerror',e=>page.errors.push('page: '+e.message));page.on('console',m=>{if(m.type()==='error'&&!/ERR_|status of/.test(m.text()))page.errors.push('console: '+m.text())});

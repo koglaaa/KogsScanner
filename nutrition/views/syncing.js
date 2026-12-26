@@ -62,7 +62,12 @@ function goLive(){
     onStatus:s=>{if(liveCfg!==mine)return;if(s.state==='ok'&&s.at-(mine.at||0)>60000){mine.at=s.at;put(LIVE,JSON.stringify(mine))}const was=late();show();if(was!==late())App.refresh(null,true)}});
   live.start();
 }
-Store.before=(prev,next)=>{if(live&&!taking)live.changed(KN.changedKeys(prev,next))};
+// what is changed before the line is up, as while the app is starting, waits in the outbox like everything else
+Store.before=(prev,next)=>{
+  if(taking||HOST?.example||Store.isExample)return;
+  if(live)return live.changed(KN.changedKeys(prev,next));
+  if(text(LIVE))put(own,JSON.stringify([...new Set([...parsed(own)||[],...KN.changedKeys(prev,next)])]));
+};
 const wake=()=>{if(document.hidden)return;live?.wake();run()};
 function start(){
   if(HOST?.example||Store.isExample)return;
@@ -102,7 +107,7 @@ function state(){
   if(!navigator.onLine)return{s:'offline',text:'Offline. '+pendingText(live?.status.pending||0)+'.'};
   if(liveCfg){
     const l=live?.status;if(!l||!l.state||l.state==='off')return{s:'busy',text:'Connecting…'};
-    if(l.state==='ok')return{s:'ok',text:'Up to date on all devices'};
+    if(l.state==='ok')return l.pending?{s:'busy',text:`Sending ${l.pending} ${P.plural(l.pending,'change')}…`}:{s:'ok',text:'Up to date on all devices'+(Photos.state.waiting?`. ${Photos.state.waiting} ${P.plural(Photos.state.waiting,'photo')} still only here`:'')};
     if(l.state==='busy')return{s:'busy',text:l.pending?`Sending ${l.pending} ${P.plural(l.pending,'change')}…`:'Connecting…'};
     // the sheet still carries everything, only slower
     if(l.code==='app'&&cfg&&status?.state==='ok')return{s:'ok',text:line()};

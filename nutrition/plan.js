@@ -28,7 +28,7 @@ const once=(key,f)=>{if(asked.has(key))return;asked.add(key);queue=queue.then(f)
 // what Morrow says → shared data
 let later=0;
 function hear(){
-  const {plan,more}=HOST;if(!more.days)return; // an older Morrow
+  const {plan,more}=HOST;if(!more.days||more.wait)return; // an older Morrow, or one that has only what it remembers from last time
   // an app that still waits for its first data must stay empty, or it would take itself for filled
   if(Syncing.waiting()){clearTimeout(later);later=setTimeout(Plan.said,1000);return}
   const rows=plan.filter(x=>x.slot&&!x.slot.includes('#')).map(x=>({id:'slot~'+x.slot,d:x.d,meal:x.meal,slot:x.slot,kind:x.kind,name:x.name,recipeId:x.recipeId||null,portions:x.portions||null,batch:x.batch||null,cook:x.cook||null,...(x.t&&{t:x.t}),...(x.ok&&{ok:true}),...(x.done&&{done:true})}));
@@ -37,16 +37,17 @@ function hear(){
   const span=Object.keys(more.days).sort();
   if(span.length)quiet({t:'plan.sync',rows,from:span[0],to:span.at(-1)});
   const w=more.water;if(!w)return;
-  const ops=[],have=new Set(w.list.map(x=>x.id)),today=App.today();
+  const ops=[],today=App.today();
   for(const x of w.list)if(!st().water[x.id]&&!st().tomb[x.id])ops.push({t:'water.add',glass:x.id,d:today,ml:x.ml,at:x.at});
-  for(const x of KN.water(st(),today).list)if(x.m&&!have.has(x.id))ops.push({t:'water.del',waterId:x.id});
+  // only what was taken back there goes; a glass that is merely not in the list says nothing
+  for(const id of w.gone||[])if(st().water[id])ops.push({t:'water.del',waterId:id});
   // the target: whoever changed it since the last time
   if(w.target!==told.target){if(told.target!==undefined||!st().profile.waterTarget)ops.push({t:'profile.save',profile:{waterTarget:w.target}});told.target=w.target;keep()}
   if(ops.length)quiet(...ops);
 }
 // shared data → Morrow
 function hand(){
-  const {more}=HOST;if(!more.days)return;
+  const {more}=HOST;if(!more.days||more.wait)return;
   if(Object.keys(more.days).length)for(const x of Object.values(st().plan))if(x.want)once('plan'+x.id+x.up,async()=>{
     const {want,at,up,id,...row}=x;
     try{await HOST.ask('plan',row)}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id});hear()}

@@ -6,7 +6,7 @@
 // `v` names the content of `full`, so a replaced picture can never be mistaken for the one before.
 (function(){'use strict';
 const HOST=window.HOST,ask=HOST?.ask;
-const NAME='kogsnutrition-photos',LONG=1600,CARD=[640,480],DETAIL=[1200,900],MAX=8e6;
+const NAME='kogsnutrition-photos',LONG=1600,CARD=[640,480],DETAIL=[1200,900],MAX=7e6;
 const OK=/^data:(image\/(?:jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/]+=*$/;
 const listeners=new Set(),cards=new Map(),old=new Map(); // cards: card key → data URL. old: recipe id → picture of an earlier version
 let db=null,pumping=false,again=false,timer=0,wait=4000,state={code:null,waiting:0};
@@ -70,7 +70,7 @@ async function whole(file){ // a file or a data URL → the whole picture, small
     return{full,type:full.slice(5,full.indexOf(';')),w,h};
   }finally{if(typeof file!=='string')URL.revokeObjectURL(url)}
 }
-const WHY={heic:'This browser cannot open HEIC photos. On the iPhone it works directly; here, save the photo as JPEG first.',unreadable:'This file could not be read as a picture. Nothing was changed.',big:'This PDF is larger than 8 MB.',full:'The storage of this device is full, so the photo could not be kept.',blocked:'This browser does not allow keeping photos.'};
+const WHY={heic:'This browser cannot open HEIC photos. On the iPhone it works directly; here, save the photo as JPEG first.',unreadable:'This file could not be read as a picture. Nothing was changed.',big:'This PDF is larger than 7 MB.',full:'The storage of this device is full, so the photo could not be kept.',blocked:'This browser does not allow keeping photos.'};
 
 // ---- the records ----
 const rows=()=>Object.values(Store.state.media||{});
@@ -136,19 +136,28 @@ async function fetchOne(m){
 }
 // The data itself says what is left to do: a picture without a file goes out, a file without a picture comes in. So nothing is
 // forgotten when the app is closed, and nothing goes twice. Dishes that are planned come first.
+const ALL=['offline','app','script','key','allow','denied','busy','off'];
 async function pump(){
   if(pumping){again=true;return}
   if(typeof Syncing==='undefined'||!Syncing.drive()){state={code:'off',waiting:rows().filter(m=>!m.file).length};return}
-  pumping=true;clearTimeout(timer);let code=null;
+  pumping=true;clearTimeout(timer);let code=null,odd=null;
+  // trouble with one picture does not hold up the others; without a connection there is no use in going on
+  const each=async f=>{try{return await f()}catch(e){if(ALL.includes(e.code)||!e.code)throw e;if(e.code!=='gone')odd=e;return false}};
   try{
     do{again=false;
-      const soon=new Set(KN.plan(Store.state).filter(x=>x.d>=App.today()).map(x=>x.recipeId)),todo=rows().filter(m=>!m.file&&!m.lost);
-      for(const m of todo){state.waiting=todo.length;if(!await send(m))continue;wait=4000}
+      const soon=new Set(KN.plan(Store.state).filter(x=>x.d>=App.today()).map(x=>x.recipeId)),todo=rows().filter(m=>!m.file);
+      for(const m of todo){state.waiting=todo.length;if(await each(()=>send(m)))wait=4000}
       const missing=rows().filter(m=>m.file&&m.type!=='application/pdf'&&!cards.has(cardKey(m))).sort((a,b)=>soon.has(b.ref)-soon.has(a.ref));
-      for(const m of missing){const f=await disk.get('full',m.v).catch(()=>null);if(f)await makeCard(m,f.data);else await fetchOne(m);emit(true)}
+      for(const m of missing){
+        const f=await disk.get('full',m.v).catch(()=>null);
+        if(await each(async()=>{if(f)await makeCard(m,f.data);else await fetchOne(m).catch(e=>{
+          // deleted in Drive: whichever device still has the picture sends it again
+          if(e.code==='gone')Store.quiet({id:App.uid(),t:'media.sent',mediaId:m.id,v:m.v,file:null});throw e});return true}))emit(true);
+      }
     }while(again);
+  if(odd)throw odd;
   }catch(e){code=e.code||'error';if(!['app','script','key'].includes(code)){timer=setTimeout(pump,wait);wait=Math.min(wait*2,600000)}}
-  pumping=false;state={code,waiting:rows().filter(m=>!m.file).length};emit(true);
+  pumping=false;state={code,waiting:rows().filter(m=>!m.file&&cards.has(cardKey(m))).length};emit(true);
 }
 async function start(){
   const example=Store.isExample||HOST?.example;if(Store.isExample)disk=memory;
@@ -160,7 +169,7 @@ async function start(){
   // covers of the version before this one become records of their own; the example inside Morrow keeps nothing
   if(!example)for(const [id,data] of old)if(Store.state.recipes[id]&&!row('cover:'+id)&&!Store.state.tomb['cover:'+id])await add({kind:'cover',ref:id,file:data,title:Store.state.recipes[id].name}).catch(()=>{});
   // the data may have learned of a new picture
-  let seen=Store.state.media;Store.on(()=>{if(Store.state.media!==seen){seen=Store.state.media;for(const m of rows())if(m.type!=='application/pdf'&&!cards.has(cardKey(m))){pump();return}}});
+  let seen=Store.state.media;Store.on(()=>{if(Store.state.media!==seen){seen=Store.state.media;for(const m of rows())if(!m.file||m.type!=='application/pdf'&&!cards.has(cardKey(m))){pump();return}}});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)pump()});addEventListener('online',pump);
 }
 window.Photos={start,add,crop,remove,card,full,detail,cover,list,row,pump,part,why:e=>WHY[e?.code]||'That did not work. Your photo was not changed.',get state(){return state},on:f=>listeners.add(f)};

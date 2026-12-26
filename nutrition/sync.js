@@ -67,7 +67,7 @@ function revert(cur,prev,now){
     const table={...tab(prev,t)};
     for(const [id,r] of Object.entries(tab(prev,t)))if(tab(cur,t)[id]!==r&&JSON.stringify(tab(cur,t)[id])!==JSON.stringify(r)){
       const up=Math.max(now,(cur.tomb[id]||0)+1,(tab(cur,t)[id]?.up||0)+1);
-      table[id]=t==='shop'?KN.restamp(r,tab(cur,t)[id],up):{...r,up};
+      table[id]=KN.restamp(t,r,tab(cur,t)[id],up);
       if(has(out.tomb,id))delete out.tomb[id];
     }
     for(const [id,r] of Object.entries(tab(cur,t)))if(!has(tab(prev,t),id)){

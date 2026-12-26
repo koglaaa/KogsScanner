@@ -30,6 +30,12 @@ const assert=require('assert'),{world,until}=require('./devices.js');
     await until(()=>desk.evaluate(v=>Store.state.media['cover:r1'].v!==v,m.v),'the record arrives');assert.equal(await desk.evaluate(()=>Store.state.media['cover:r1'].file),null);
     w.googleDown=false;await phone.reload();await until(()=>desk.evaluate(()=>!!Photos.card('cover:r1')),'second photo',15000);
     assert.equal([...w.script.files.values()].filter(f=>f.bytes).length,2);console.log('ok   photo waits for Drive over a restart, then arrives');
+    // one of two photos was deleted in Drive: the other still comes, and the first is sent again by who has it
+    await phone.evaluate(async()=>{App.run({t:'recipe.save',recipe:{id:'r2',name:'Zweites',serves:1,ing:[],steps:[]}});const c=document.createElement('canvas');c.width=c.height=500;c.getContext('2d').fillRect(0,0,500,500);await Photos.add({kind:'cover',ref:'r2',file:c.toDataURL('image/jpeg'),title:'Zweites'})});
+    await until(()=>phone.evaluate(()=>['r1','r2'].every(i=>Store.state.media['cover:'+i]?.file)),'both in Drive');
+    w.script.files.delete(await phone.evaluate(()=>Store.state.media['cover:r1'].file));
+    const third=await w.device('third',{width:820,height:900});await until(()=>third.evaluate(()=>!!Photos.card('cover:r2')&&!!Photos.card('cover:r1')),'both photos on a third device',20000);
+    assert.deepEqual(third.errors,[]);console.log('ok   a photo deleted in Drive holds up nothing and comes back');await third.close();
     await phone.shot('today');await desk.shot('today');await phone.go('#more/sync');await phone.shot('sync');
     const demo=await w.device('example',{example:true});assert.equal(await demo.evaluate(()=>Object.keys(Store.state.recipes).length),30);assert.equal(await demo.evaluate(()=>localStorage.getItem('kogsnutrition-v1')),null);await demo.shot('today');
     await demo.go('#shopping');await demo.shot('shopping');console.log('ok   example: in memory only');
