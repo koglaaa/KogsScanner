@@ -15,6 +15,7 @@ function h(tag,props,...kids){
     else if(k==='value')e.value=v;
     else if(k==='checked')e.checked=!!v;
     else if(k==='text')e.textContent=v;
+    else if(k==='style')e.style.cssText=v; // as an attribute the page's own security rules would drop it
     else e.setAttribute(k==='key'?'data-k':k,v===true?'':v);
   }
   e.append(...kids.flat(9).filter(x=>x!=null&&x!==false&&x!==''));
@@ -196,7 +197,7 @@ function start(){
   addEventListener('hashchange',route);
   $('main').addEventListener('focusout',()=>setTimeout(()=>{if(late&&!typing())refresh()},300));
   if(!loc.hash&&!HOST?.sync&&!Object.keys(Store.state.profile).length&&!Object.keys(Store.state.diary).length&&!Object.keys(Store.state.foods).length)swap('#setup');
-  Pictures.on(remote=>{if(view===Views.cook)refresh(null,remote)});
+  Pictures.on(remote=>{if(view===Views.cook||view===Views.today)refresh(null,remote)});
   Pictures.start().then(()=>Pictures.tidy(Store.state)).then(Syncing.start);
   notice();route();
   // what is missing for the meals of the week, sent from Meal planning

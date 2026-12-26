@@ -71,7 +71,7 @@ function listPanels(on){
   draw();return {bar:[P.search(q),c.el],box};
 }
 const MARK={have:['check','At home'],part:['minus','Not enough'],none:['close','Missing'],unknown:['minus','Not clear']};
-function detail(r,title,action){
+function detail(r){
   const n=portions[r.id]??r.serves,today=App.today(),miss=KN.missing(P.st(),r,n,today),val=KN.recipeN(P.st(),r).perPortion;
   // what an earlier tap already put on the list for this recipe is not added a second time
   const mine=Object.values(P.st().shop).filter(i=>!i.bought&&i.need.includes(r.name)),lack=miss.filter(m=>m.short||m.status==='none').map(m=>{
@@ -84,30 +84,20 @@ function detail(r,title,action){
   const sub=m=>m.status==='have'?`At home: ${P.qty(m.have.q,m.have.u)}`:m.status==='part'?`At home: ${P.qty(m.have.q,m.have.u)}, ${P.qty(m.short.q,m.short.u)} missing`:m.status==='none'?'Not at home':m.need?'At home, but counted in another unit, please check':'No amount given';
   const rated=KN.suggest(P.st(),today,{}).find(x=>x.recipe.id===r.id);
   const avoid=(P.prof().avoid||[]).length;
-  // in a wide window no large empty picture area: a small tile beside the title, the button among the others
-  const bare=App.wide()&&title&&!Pictures.get(r.id),none=App.wide()&&KN.NKEYS.every(k=>val[k].v===null);
   return [
-    panel(title&&{title,action,lead:bare?recipeDisc(r):null},bare?null:picture(r),P.track()!=='none'&&!none&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
+    panel(null,picture(r),P.track()!=='none'&&r.ing.some(i=>i.foodId)&&h('div',{class:'per'},h('p',{class:'soft'},P.MACROS.some(k=>P.partial(val[k]))?'Per portion, at least':'Per portion'),P.strip(val,true)),h('div',{class:'pbody stack'},
       h('div',{class:'metal'},h('p',null,[r.total&&time(r)+' in total',r.active&&r.active+' min of work',r.keeps&&`keeps ${r.keeps} ${P.plural(r.keeps,'day')}`].filter(Boolean).join(', ')||'No time given'),h('div',{class:'metal'},h('span',null,'Portions'),sp.el)),
       avoid&&!rated?P.warn('Contains something on your avoid list.'):rated?.note?h('p',{class:'note'},rated.note):null,
-      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),bare&&picInput('Take or choose a picture',x=>setPic(r.id,x),'pic-set'),
+      h('div',{class:'btns'},h('a',{class:'btn main',href:`#cook/${enc(r.id)}/go`},'Start cooking'),btn('Log a portion as eaten',()=>Diary.recipeSheet(r)),
         btn(todo.length?`Put ${todo.length} missing ${P.plural(todo.length,'item')} on the shopping list`:lack.length?`Missing ${P.plural(lack.length,'item')} on the shopping list`:'Nothing is missing',()=>run({t:'shop.add',items:todo.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:m.q,u:m.u,aisle:P.deptOf(m.ing),need:[r.name],src:'recipe'}))},{say:`${todo.length} on the shopping list`}),'',{disabled:!todo.length})))),
     panel({title:`Ingredients for ${KN.fmt(n)}`},miss.map(m=>{const odd=m.status==='unknown'&&m.need,i=icon(odd?'alert':MARK[m.status][0]);i.classList.add(m.status==='have'?'yes':odd?'check':'soft');
       return row({title:m.ing.n,sub:sub(m),lead:i,fig:m.need?P.qfig(m.need.q,m.need.u):null})})),
-    P.track()!=='none'&&r.ing.length>0&&none&&panel(null,h('p',{class:'nonut'},h('b',null,'Values per portion'),h('span',{class:'soft'},'Not known yet. Add values to the ingredients under Edit.'))),
-    P.track()!=='none'&&r.ing.length>0&&!none&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
+    P.track()!=='none'&&r.ing.length>0&&panel({title:'Values per portion'},h('div',{class:'pbody'},label([{sum:val}],{keys:P.track()==='all'?KN.NKEYS:P.MACROS,unknown:'Not known'}),h('p',{class:'note'},P.gaps(val,'ingredient')))),
     r.steps.length>0&&panel({title:'Steps'},h('ol',{class:'pbody steps'},r.steps.map((t,i)=>h('li',null,h('b',null,i+1),h('span',null,t))))),
     r.note&&panel({title:'Note'},h('div',{class:'pbody'},h('p',null,r.note)))].filter(Boolean);
 }
-// the list beside a recipe stays the same element while recipes are opened, so nothing in it moves or loads again
-let side=null;
-function sideList(on,fresh){
-  if(!side||fresh){const {bar,box}=listPanels(on);box.dataset.pane='recipes';box.classList.add('pane');side=h('div',{class:'side'},bar,box)}
-  for(const a of side.querySelectorAll('.card,a.row,.row a')){if(a.dataset.k==='r-'+on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
-  return side;
-}
 Views.cook={
-  samples,disc:recipeDisc,
+  samples,setPic,picFail,disc:recipeDisc,
   render(id,mode){
     maxMin??=P.num(P.prof().maxMin)||0;if(![0,20,30,45,60].includes(maxMin))maxMin=[20,30,45,60].find(m=>m>=maxMin)||0;
     if(id==='new'||mode==='edit')return editor(id);
@@ -115,9 +105,7 @@ Views.cook={
     const plus=h('a',{class:'ib',href:'#cook/new','aria-label':'New recipe'},icon('plus'));
     const best=()=>KN.suggest(P.st(),App.today(),{maxMin:maxMin||undefined})[0]?.recipe;
     if(App.wide()&&Object.keys(all).length){
-      const x=r||(id?null:best()),pane=h('div',{class:'pane stack','data-pane':'recipe '+(x?.id||'')},id&&!r&&P.warn('This recipe is not in Morrow Table. It may have been deleted.'),
-        x&&detail(x,x.name,[ib('star',x.fav?'Remove from favourites':'Add to favourites',()=>run({t:'recipe.save',recipe:{...x,fav:!x.fav}}),{key:'fav','aria-pressed':String(x.fav)}),h('a',{class:'txt',href:`#cook/${enc(x.id)}/edit`,key:'edit'},'Edit')]));
-      return{title:r?r.name:'Recipes',stands:true,head:[h('h1',null,'Recipes')],actions:[h('a',{class:'txt',href:'#cook/new',key:'new'},'New recipe')],body:h('div',{class:'cols c12 fill'},sideList(x?.id,!this.kept),pane)};
+      return Recipes.render(id,portions,this.kept);
     }
     if(!r){
       const first=id?null:best();
@@ -129,7 +117,7 @@ Views.cook={
   },
   enter(id,mode){if(mode==='go'&&P.st().recipes[id])Cooking.start(P.st().recipes[id],portions[id]??P.st().recipes[id].serves);else Cooking.stop()},
   update(){if(!document.querySelector('.editor'))App.redraw()},
-  leave(next){Cooking.stop();if(next!=='cook'){query='';side=null}}
+  leave(next){Cooking.stop();if(next!=='cook'){query='';Recipes.leave()}}
 };
 
 // ---- editor: the draft survives a trip to the scanner and a reload ----

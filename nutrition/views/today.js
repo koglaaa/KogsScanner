@@ -21,8 +21,6 @@ function dayTable(d,day){
 }
 function sumPanel(d,day){
   if(P.track()==='none')return null;
-  // nothing logged is one line in a wide window, not an empty table
-  if(App.wide()&&!day.logged)return panel(null,h('p',{class:'nonut'},h('b',null,'Nutrition values'),h('span',{class:'soft'},'Nothing logged')));
   const wide=h('div',{class:'onlywide'},panel({title:'Nutrition values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
   const tg=P.prof().targets||{},own=P.MACROS.filter(k=>tg[k]!=null).map(k=>`${P.nval(k,tg[k])} ${k==='kcal'?'kcal':'g '+P.SHORT[k].toLowerCase()}`);
   const phone=h('section',{class:'hero onlyphone','aria-label':'Values of the day'},
@@ -77,16 +75,16 @@ function logWord(x){
 }
 const logBtn=x=>{const t=logWord(x);return btn(t,()=>logPlanned(x),'small',{'data-once':true,key:'log-'+x.slot,'aria-label':t+': '+x.name})};
 const planMain=(x,text)=>recipeHref(x)?h('a',{class:'tap',href:recipeHref(x),key:'p-'+x.slot},text):h('div',{class:'still'},text);
-const planText=(x,next)=>h('span',{class:'rt'},h('b',null,x.name),h('small',null,[next&&'Up next',x.when,stateText(x)].filter(Boolean).join(' · ')));
+const planText=(x,next)=>h('span',{class:'rt'},h('b',null,x.name),h('small',null,[next&&'Up next',x.t,stateText(x)].filter(Boolean).join(' · ')));
 const plannedRow=(x,next)=>h('div',{class:'row plan'+(next?' next':'')},planMain(x,planText(x,next)),x.d<=App.today()&&h('span',{class:'logb'},logBtn(x)));
 // the hour from which a meal is no longer the next one, and the one it is eaten at when the plan says no time
 const OVER={breakfast:10.5,lunch:14.5,snack:17.5,dinner:22},AT={breakfast:8,lunch:12.5,snack:16,dinner:19};
-const atOf=x=>{const [a,b]=String(x.when||'').split(':').map(Number);return x.when&&a>=0?a+(b||0)/60:AT[x.meal]};
+const atOf=x=>{const [a,b]=String(x.t||'').split(':').map(Number);return x.t&&a>=0?a+(b||0)/60:AT[x.meal]};
 // the first planned meal that is still to come, else the first of tomorrow
 function nextMeal(d){
   if(!window.HOST||d!==App.today())return null;
   const t=new Date().getHours()+new Date().getMinutes()/60,rest=l=>l.filter(x=>!x.ok&&OVER[x.meal]).sort((a,b)=>atOf(a)-atOf(b));
-  return rest(planOf(d)).filter(x=>t<(x.when?atOf(x)+1:OVER[x.meal])).concat(rest(planOf(KN.addDays(d,1))))[0]||null;
+  return rest(planOf(d)).filter(x=>t<(x.t?atOf(x)+1:OVER[x.meal])).concat(rest(planOf(KN.addDays(d,1))))[0]||null;
 }
 const planBtn=(t,p,cls='main')=>btn(t,()=>HOST.send({op:'open',arg:'meals'}),cls,p);
 const noPlan=()=>({text:HOST.more.draft?`Your draft for ${HOST.more.draft.label} is not saved yet.`:'Plan your meals, and the next one stands here.',btn:HOST.more.draft?'Open the draft':'Plan my meals'});
@@ -99,25 +97,6 @@ function nextPanel(d){
     r?h('a',{class:'btn main',href:recipeHref(x),key:'next-open'},'Open recipe'):planBtn('Open the plan',{key:'next-plan'})));
 }
 const entryRow=(e,note)=>row({title:e.name,sub:[e.q?P.qty(e.q,e.u,!!e.foodId):e.note||'Quick entry',note].filter(Boolean).join(', '),fig:P.track()==='none'?null:e.n.kcal===null?P.fig('–','kcal'):P.fig(P.nval('kcal',e.n.kcal),'kcal'),onclick:()=>entrySheet(e.id),key:'e-'+e.id});
-// in a wide window the meals of a day are one list in the order of the day, the next one marked in it
-function mealList(d,day){
-  const next=nextMeal(d),at=m=>Math.min(AT[m],...planOf(d,m).map(atOf));
-  const blocks=[...KN.MEALS].sort((a,b)=>at(a)-at(b)).map(m=>{
-    const list=day.meals[m],planned=planOf(d,m),empty=!planned.length&&!list.length;
-    return h('section',{class:'mblock'+(empty?' empty':''),'aria-label':P.MEAL[m]},P.disc(m,'m'),
-      h('div',{class:'mbody'},h('div',{class:'mhead'},h('h2',null,P.MEAL[m]),empty?h('span',{class:'soft'},'Nothing yet'):list.length?kcalFig(KN.sumN(list.map(e=>e.n))):null),
-        planned.map(x=>plannedRow(x,next?.slot===x.slot)),list.map(e=>entryRow(e,'logged'))),
-      ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m}));
-  });
-  // a next meal that is not among today's: tomorrow's, or none at all
-  let foot=null;
-  if(window.HOST&&d===App.today()&&next?.d!==d){
-    const n=noPlan();
-    foot=h('div',{class:'mfoot'},next?h('p',null,h('small',null,`Next: ${P.MEAL[next.meal].toLowerCase()} tomorrow`),h('b',null,next.name)):h('p',null,h('small',null,'Nothing more planned'),h('b',null,n.text)),
-      next&&recipeHref(next)?h('a',{class:'btn',href:recipeHref(next),key:'next-open'},'Open recipe'):planBtn(next?'Open the plan':n.btn,{key:'next-plan'},''));
-  }
-  return panel(null,blocks,foot);
-}
 const planLink=(title,sub,lead,key)=>row({title,sub,lead,onclick:()=>HOST.send({op:'open',arg:'meals'}),key});
 function weekPanel(d){
   if(d!==App.today())return null;
@@ -147,22 +126,25 @@ function waterSheet(){
   waterShow();
   s.body(h('div',{class:'stack'},top,h('div',{class:'two'},field('Add another amount',own),field('Target a day',goal)),h('div',{class:'btns'},btn('Add this amount',add,'main'),btn('Save the target',save))));
 }
-function hints(){
+const hintBody=()=>{
+  const {rows,receipt}=hintList();return [receipt,...rows].filter(Boolean)};
+function hintList(){
   const use=P.prof().uses,list=KN.hints(P.st(),App.today()).filter(x=>x.kind!=='soon').filter(x=>!(x.kind==='backup'&&Syncing.on())).filter(x=>!Array.isArray(use)||!USE[x.kind]||use.includes(USE[x.kind]));
   const off=P.st().hints[COPY];
-  if(Syncing.alone()&&!(off?.until&&off.until>App.today()))list.unshift({kind:'copy',key:COPY,text:Syncing.ALONE,sub:Syncing.ALONE_WHY,action:'sync'});
+  // in a wide window More says where the data is kept; the overview does not repeat it every day
+  if(!App.wide()&&Syncing.alone()&&!(off?.until&&off.until>App.today()))list.unshift({kind:'copy',key:COPY,text:Syncing.ALONE,sub:Syncing.ALONE_WHY,action:'sync'});
   if(Syncing.late()&&!(P.st().hints[LATE]?.until>App.today()))list.unshift({kind:'copy',key:LATE,text:Syncing.lateText(),sub:Syncing.line(),action:'sync'});
   const receipt=window.ReceiptUI?.waiting()&&row({title:'A receipt is waiting for your check',lead:icon('receipt'),href:'#receipt',key:'receipt-wait'});
-  if(!list.length&&!receipt)return null;
-  return panel({title:'Needs attention'},receipt,list.map(x=>{
+  return{receipt,rows:list.map(x=>{
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');
-    return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)||x.key===LATE?2:7)},{say:'Hidden for a few days'}))})}));
+    return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)||x.key===LATE?2:7)},{say:'Hidden for a few days'}))})})};
 }
+function hints(){const l=hintBody();return l.length?panel({title:'Needs attention'},l):null}
 Views.today={
   render(){
     waterShow?.();
     const d=App.day(),day=KN.day(P.st(),d);
-    if(App.wide())return{title:'Today',head:head(d),body:h('div',{class:'cols c21 overview'},h('div',{class:'stack'},mealList(d,day),weekPanel(d),sumPanel(d,day)),h('div',{class:'stack'},waterPanel(d),hints(),soon(d)))};
+    if(App.wide())return Overview.render(d,day,head(d));
     const meals=KN.MEALS.map(m=>{
       const list=day.meals[m],sum=KN.sumN(list.map(e=>e.n));
       return panel({title:P.MEAL[m],lead:P.disc(m,'m'),fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
@@ -290,5 +272,5 @@ function entrySheet(id){
       const op={t:'diary.edit',entryId:id,d:d.value,meal:mc.value,note:note.value,...(g&&(g.q!==e.q||g.u!==e.u)?g:{})};
       if(run(op,{say:'Saved',sheet:s}))s.close()},'main')));
 }
-window.Diary={batchSheet,recipeSheet};
+window.Diary={batchSheet,recipeSheet,addSheet,entrySheet,waterSheet,drink,litre,hintBody,planOf,recipeOf,nextMeal,noPlan,logBtn,logPlanned,logWord,stateText,how,setDay,planBtn,refreshWater:()=>waterShow?.()};
 })();

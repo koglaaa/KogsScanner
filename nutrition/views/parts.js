@@ -65,6 +65,12 @@ function status(s){ // date state in words and a symbol
   if(s.state==='soon'){const n=dayName(date.d);return h('span',{class:'st check'},icon('clock'),kind+' '+(n?n.toLowerCase():dweek(date.d)))}
   return h('span',{class:'st'},kind+' '+dshort(date.d));
 }
+// the same in one or two words, for a column
+function until(s){
+  const {date}=s.lot;if(!date.d)return h('span',{class:'soft'},'No date');
+  const n=dayName(date.d),near=KN.addDays(today(),7),t=n&&n!=='Yesterday'?n:date.d>today()&&date.d<near?D(date.d,{weekday:'long'}):dshort(date.d);
+  return s.state==='blocked'?h('span',{class:'dt bad'},'Expired '+dshort(date.d)):s.state==='check'?h('span',{class:'dt check'},'Best before '+dshort(date.d)):h('span',{class:'dt'+(s.state==='soon'?' check':'')},t);
+}
 const mealNow=()=>{const t=new Date().getHours()+new Date().getMinutes()/60;return t<10.5?'breakfast':t>=11&&t<14.5?'lunch':t>=17.5&&t<22?'dinner':'snack'};
 
 // ---- panel and row ----
@@ -74,6 +80,8 @@ const deptOf=(i,...names)=>{const f=food(i.foodId);return Depts.of(i.aisle||f?.a
 const deptDisc=d=>disc(Depts.key(d));
 // the text with what the search found in it marked; find comes from KN.matcher
 const mark=(text,find)=>{const out=[];let at=0;for(const [a,b] of find?.ranges(text)||[]){out.push(text.slice(at,a),h('mark',null,text.slice(a,b)));at=b}return at?[...out,text.slice(at)]:text};
+// the photo of a recipe, or its drawing while it has none
+const dish=(r,cls='',alt='')=>h('img',{class:'dish '+cls,src:Pictures.get(r.id)||Dishes.url(r),alt,decoding:'async',draggable:'false'});
 const search=el=>h('div',{class:'searchbar'},icon('search'),el);
 function panel(head,...rows){
   const kids=rows.flat(9).filter(Boolean);
@@ -196,6 +204,25 @@ async function saveFile(name,text){ // share sheet on phones, download elsewhere
 
 // the meal of Morrow's plan that this recipe was planned for, when it is not logged yet: "<day>.<meal>"
 const slotFor=(d,meal,recipeId)=>recipeId&&(window.HOST?.plan||[]).find(x=>x.d===d&&x.meal===meal&&x.recipeId===recipeId&&!Object.values(st().diary).some(e=>e.slot===x.slot))?.slot||null;
-window.P={slotFor,disc,deptOf,deptDisc,mark,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,mealNow,
+// ---- what a dish needs, against the pantry and the shopping list ----
+// lack: what is missing, one entry an ingredient: {ing, short: {q,u}|null, on: lines of the list for it, todo: what the list does not have yet
+// (0 = all of it is there, null = no amount known), basket: ticked}
+function lack(recipe,n){
+  const open=Object.values(st().shop).filter(i=>!i.bought),miss=KN.missing(st(),recipe,n,today());
+  const list=miss.filter(m=>m.short||m.status==='none').map(m=>{
+    const f=food(m.ing.foodId),want=m.short||m.need,on=open.filter(i=>m.ing.foodId&&i.foodId?i.foodId===m.ing.foodId:KN.normName(i.name)===KN.normName(m.ing.n));
+    const sum=want?on.map(i=>i.q==null?null:Food.conv(f,i.q,i.u,want.u)):[null];
+    const todo=!on.length?want?.q??null:sum.includes(null)?0:Math.max(0,+(want.q-sum.reduce((a,b)=>a+b,0)).toFixed(3));
+    return{ing:m.ing,short:want,on,todo,basket:on.length>0&&on.every(i=>i.checked)}});
+  return{miss,list,todo:list.filter(m=>m.todo!==0)};
+}
+const lackItems=(todo,need)=>todo.map(m=>({name:m.ing.n,foodId:m.ing.foodId,q:m.todo,u:m.short?.u||'pc',aisle:deptOf(m.ing),need,src:'recipe'}));
+// several dishes as one, so that two of them do not both count on the same pack
+function together(list){ // [{r, n}]
+  const by=new Map();
+  for(const {r,n} of list)for(const i of KN.scale(r,n).ing){const k=(i.foodId||KN.normName(i.n))+'|'+(KN.anyUnit(i.u||'pc')||i.u),x=by.get(k);if(x&&x.q!==null&&i.q!==null)x.q=+(x.q+i.q).toFixed(3);else by.set(x?k+by.size:k,{...i})}
+  return{serves:1,name:'',ing:[...by.values()]};
+}
+window.P={lack,lackItems,together,slotFor,disc,deptOf,deptDisc,mark,dish,search,MEAL,LOC,NUT,MACROS,SHORT,st,prof,num,track,food,foodByCode,n0,nval,plural,qty,isPack,guessed,lotUnit,lotQty,eur,fig,qfig,sfig,asSum,partial,gaps,D,dshort,dweek,dayName,dnear,status,until,mealNow,
   panel,row,btn,txt,ib,empty,warn,field,input,numIn,choice,unitsFor,resultLine,amount,dateForm,place,stepper,aislePick,label,strip,sourceLine,foodSub,list,shareText,saveFile};
 })();

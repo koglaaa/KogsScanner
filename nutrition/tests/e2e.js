@@ -58,7 +58,8 @@ const server=http.createServer((q,r)=>{
   const shot=async n=>{if(SHOTS){await page.waitForTimeout(250);await page.screenshot({path:path.join(SHOTS,n+'.png')})}};
   const typeCode=async c=>{await go('#scan');await page.getByLabel('Search for a food').fill(c);await page.keyboard.press('Enter')};
   const noShift=async(act,sel)=>{const y=()=>page.locator(sel).first().evaluate(e=>e.getBoundingClientRect().top);const a=await y();await act();assert.equal(await y(),a,'layout moved: '+sel)};
-  const step=async(name,f)=>{try{await f();console.log('ok   '+name)}catch(e){console.log('FAIL '+name);if(SHOTS)await page.screenshot({path:path.join(SHOTS,'FAIL.png')});throw e}};
+  // ONLY='inside Morrow' runs the steps with that name alone (those that have a page of their own)
+  const step=async(name,f)=>{if(process.env.ONLY&&!name.includes(process.env.ONLY))return;try{await f();console.log('ok   '+name)}catch(e){console.log('FAIL '+name);if(SHOTS)await page.screenshot({path:path.join(SHOTS,'FAIL.png')});throw e}};
 
   try{
     await step('setup: keys, skip, back, draft survives a reload',async()=>{
@@ -319,7 +320,7 @@ const server=http.createServer((q,r)=>{
       await page.setViewportSize({width:390,height:844});await b('Discard').click();
     });
     await step('sample recipes: added in one step, values shown, one undo',async()=>{
-      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add 10 sample recipes').click();await toast('10 recipes added');
+      const n=Object.keys((await state()).recipes).length;await go('#more/recipes');await b('Add 10 sample recipes').click();await toast('10 recipes added');await go('#cook');await page.locator('.card').first().waitFor();
       assert.equal(await page.locator('.card').count(),n+10);await shot('cook-samples');await page.getByRole('link',{name:/Gnocchi bowl with salmon/}).click();await page.getByText('Per portion').first().waitFor();
       await page.getByRole('button',{name:/missing items? on the shopping list/}).click();await toast('on the shopping list');await b('Undo').click();
     });
@@ -465,19 +466,18 @@ const server=http.createServer((q,r)=>{
       await p.clock.setFixedTime(new Date().setHours(15,0,0,0));
       await p.goto(URL0+'?hosted');await p.getByText('Protein shake').waitFor();
       await p.evaluate(()=>{App.run([{t:'recipe.save',recipe:{id:'r1',name:'Porridge',serves:1,ing:[{n:'Oats',q:50,u:'g'}]}},{t:'recipe.save',recipe:{id:'r2',name:'Curry',serves:1,ing:[{n:'Chicken breast',q:200,u:'g'}]}}])});
-      assert.deepEqual(await p.locator('.mblock h2').allTextContents(),['Breakfast','Lunch','Snack','Dinner']);
-      await p.getByText('Eaten, nutrition not logged').first().waitFor();
+      assert.deepEqual(await p.locator('.mrow .mw b').allTextContents(),['Breakfast','Lunch','Snack']);assert.match(await p.locator('.feat').innerText(),/Dinner[^]*Curry/i); // the next meal stands above, once
       const count=()=>p.evaluate(()=>Object.keys(Store.state.diary).length);
       await p.getByRole('button',{name:'Complete log: Porridge'}).dblclick();assert.equal(await count(),1);
       await p.getByRole('button',{name:'Add nutrition: Protein shake'}).click();await p.locator('.sheet').getByLabel(/Calories|Energy/).first().fill('200');await p.locator('.sfoot button').click();
       assert.equal(await count(),2);assert.equal(await p.getByRole('button',{name:/Protein shake/,exact:false}).filter({hasText:'Add nutrition'}).count(),0);
       // two ticked items: a double click on "Save, next item" records one purchase
       await p.evaluate(()=>{App.run({t:'shop.add',items:Array.from({length:60},(_,i)=>({name:'Thing '+i,q:1,u:i?'pc':'cup'}))});const ids=Object.keys(Store.state.shop);App.run(ids.slice(0,2).map(itemId=>({t:'shop.check',itemId,checked:true})));App.go('#shopping')});
-      const top=()=>p.locator('.shopbar').evaluate(e=>e.getBoundingClientRect().top),y=await top();
+      const top=()=>p.locator('.bbar').evaluate(e=>e.getBoundingClientRect().top),y=await top();
       await p.locator('.pane').evaluate(e=>{e.scrollTop=300});const at=await p.locator('.pane').evaluate(e=>e.scrollTop);
-      await p.getByRole('checkbox',{name:'Thing 30',exact:true}).evaluate(e=>e.click());
+      await p.getByRole('checkbox',{name:'Thing 30 is in the basket'}).evaluate(e=>e.click());
       assert.equal(await p.locator('.pane').evaluate(e=>e.scrollTop),at);assert.equal(await top(),y);assert.equal(await p.evaluate(()=>scrollY),0);
-      await p.getByRole('button',{name:'Mark ticked as bought'}).click();await p.locator('.sheet').getByRole('button',{name:'Save, next item'}).dblclick();
+      await p.getByRole('button',{name:'Add prices and dates first'}).click();await p.locator('.sheet').getByRole('button',{name:'Save, next item'}).dblclick();
       assert.equal(await p.evaluate(()=>Object.keys(Store.state.buys).length),1);await p.keyboard.press('Escape');
       // the list of recipes keeps its place, the recipe that is opened starts at its top
       await p.evaluate(()=>{App.run(Array.from({length:14},(_,i)=>({t:'recipe.save',recipe:{name:'Dish '+i,serves:1,ing:Array.from({length:12},(_,k)=>({n:'Part '+k,q:1,u:'g'}))}})));App.go('#cook')});
@@ -500,11 +500,11 @@ const server=http.createServer((q,r)=>{
       const c3=await browser.newContext({viewport:{width:1120,height:780},reducedMotion:'reduce',serviceWorkers:'block'}),p=await c3.newPage();
       await c3.route('**/nutrition/?hosted',async r=>{const x=await r.fetch();r.fulfill({response:x,body:(await x.text()).replace('<script src="','<script src="morrow-test.js"></script><script src="host.js"></script><script src="')})});
       await c3.route('**/morrow-test.js',r=>r.fulfill({contentType:'text/javascript',body:`window.MORROW={store:{},hash:'#today',tabs:true,plan:[{d:new Date().toLocaleDateString('sv'),meal:'dinner',name:'<b>Risotto</b>'},{d:'2020-01-01',meal:'lunch',name:'Old'},7]}`}));
-      await p.goto(URL0+'?hosted');await p.locator('.row.plan').getByText('<b>Risotto</b>').waitFor();await p.getByRole('button',{name:'Log as eaten: <b>Risotto</b>'}).waitFor();assert.equal(await p.getByText('Old',{exact:true}).count(),0);
+      await p.goto(URL0+'?hosted');await p.locator('#page').getByText('<b>Risotto</b>').first().waitFor();await p.getByRole('button',{name:'Log as eaten: <b>Risotto</b>'}).waitFor();assert.equal(await p.getByText('Old',{exact:true}).count(),0);
       assert.ok(await p.evaluate(()=>parseFloat(getComputedStyle(document.querySelector('h1')).fontSize)<=24));
       await p.evaluate(()=>{App.run([{t:'food.save',food:{id:'a',name:'Milch',per:'g',n:{}}},{t:'food.save',food:{id:'b',name:'Brot',per:'g',n:{}}},{t:'lot.add',foodId:'a',q:1,u:'pack',loc:'fridge'},{t:'lot.add',foodId:'b',q:1,u:'pack',loc:'pantry'}])});
       for(const x of ['today','pantry','cook','shopping','week','more']){await p.evaluate(h=>App.go(h),'#'+x);const [a,w]=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]);assert.ok(a<=w,x+' '+a)}
-      await p.evaluate(()=>App.go('#today'));await p.getByText('Kept in Morrow on this device only').waitFor();await c3.close();
+      await c3.close();
     });
     await step('no sideways scrolling at 320 px, 390 px and on a laptop',async()=>{
       const id=Object.keys((await state()).recipes)[0];

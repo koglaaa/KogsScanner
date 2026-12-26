@@ -30,22 +30,23 @@ function groups(){
 const add=text=>Food.pickFood('Put in the pantry',f=>Food.openFood(f,{tab:'pantry'}),{text:typeof text==='string'?text:''});
 Views.pantry={
   render(arg){
-    if(arg==='dates'){filter='dates';App.swap('#pantry')}
+    if(arg==='dates'){filter='dates';Stock.show(KN.stock(P.st(),App.today()).some(s=>s.state==='soon')?'soon':'old');App.swap('#pantry')}
+    if(App.wide()&&KN.stock(P.st(),App.today()).length)return Stock.render();
     list=h('div',{class:'pane','data-pane':'pantry'});
     const depts=[...new Set(KN.stock(P.st(),App.today()).filter(s=>s.lot.kind!=='batch').map(s=>P.deptOf(s.lot)||'Other'))].sort(Depts.order);if(!depts.includes(dept))dept='';
     const cats=depts.length>1&&h('div',{class:'cats',role:'group','aria-label':'Departments'},depts.map(d=>{const b=h('button',{type:'button',class:'cat','aria-pressed':String(dept===d),key:'d-'+d,onclick:()=>{
       dept=dept===d?'':d;cats.querySelectorAll('.cat').forEach(x=>x.setAttribute('aria-pressed',String(x===b&&!!dept)));show()}},P.deptDisc(d),h('span',null,d));return b}));
     const q=input({type:'search',placeholder:'Search the pantry','aria-label':'Search the pantry',value:query,key:'q',oninput:()=>{query=q.value.trim();show()}});
-    const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Dates']],onchange:v=>{filter=v;show()}});
+    const c=choice({label:'Show',hide:true,cls:'tabs onpanel',value:filter,options:[['all','All'],['fridge','Fridge'],['freezer','Freezer'],['pantry','Cupboard'],['dates','Expiring soon']],onchange:v=>{filter=v;show()}});
     list.append(groups());
     return{title:'Pantry',stands:true,actions:[!window.HOST&&KN.stock(P.st(),App.today()).length>0&&h('a',{class:'txt',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'),ib('plus','Put something in the pantry',add,{key:'add'})].filter(Boolean),body:h('div',{class:'stack side'},h('div',{class:'cols c2'},P.search(q),c.el),cats,list)};
   },
-  leave(){query='';filter='all';dept=''}
+  leave(){query='';filter='all';dept='';Stock.leave()}
 };
 
 // ---- one item ----
 const find=id=>KN.stock(P.st(),App.today()).find(s=>s.lot.id===id);
-window.Pantry={open:id=>lotSheet(id)};
+window.Pantry={open:id=>lotSheet(id),part:(s,what)=>part(s,what),dates:s=>dates(s)};
 function units(s){const l=s.lot,f=s.food;return [[l.unit,P.isPack(l)?'pack':({pc:'piece',portion:'portion'})[l.unit]||l.unit],...(f&&l.kind==='food'?P.unitsFor(f).filter(u=>u[0]!==l.unit&&u[0]!==P.lotUnit(l)&&Food.conv(f,1,u[0],l.unit)!==null):[])]}
 function lotSheet(id){
   let s=find(id);if(!s)return;

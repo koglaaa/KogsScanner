@@ -21,44 +21,25 @@ const aisleOf=n=>{const k=n.toLowerCase(),old=Object.values(P.st().shop).find(i=
 Views.shopping={
   render(){
     const all=Object.values(P.st().shop).sort((a,b)=>a.at-b.at),open=all.filter(i=>!i.bought),got=all.filter(i=>i.bought),ticked=open.filter(i=>i.checked);
-    const q=input({placeholder:'Add, for example “2 l Milch”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
+    const q=input({placeholder:'Add an item, for example “2 l milk”','aria-label':'Add to the list',enterkeyhint:'done',key:'quick',autocapitalize:'sentences'});
     const add=e=>{e.preventDefault();const x=parseLine(q.value);if(!x.name)return;const typed=q.value;q.value='';if(!run({t:'shop.add',items:[{...x,foodId:null,aisle:aisleOf(x.name),need:[],src:'me'}]},{say:x.name+' added'}))q.value=typed};
     const top=panel(null,h('div',{class:'pbody stack'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
       h('div',{class:'metal'},h('p',{class:'soft'},ticked.length?`${ticked.length} of ${open.length} ticked`:`${open.length} on the list`),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'small',{'data-once':true,disabled:!ticked.length,key:'rec'}))));
     // a meal plan that is not saved yet: to look at, not on the list
     const dr=HOST?.more.draft,draft=dr?.items?.length&&panel({title:`From your draft, ${dr.label}`,action:txt('Open the plan',()=>HOST.send({op:'open',arg:'meals'}),{key:'dr-open'})},
       h('p',{class:'note dnote'},`${dr.items.length} ${P.plural(dr.items.length,'ingredient')}, not on your list yet. They come here when you save the plan.`),dr.items.map(x=>h('div',{class:'row draftrow'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,x.name),x.need?.length?h('small',null,'For '+P.list(x.need)):null),x.q?P.qfig(x.q,x.u):null))));
-    if(App.wide())return standing({all,open,got,ticked,q,add,draft,dr});
+    if(App.wide())return Buying.render({open,q,add,draft,share:share(open),often:standards(open,true),emptyText:emptyText(dr)});
     const groups=byDept(open).map(([d,l])=>panel({title:d||'Other',lead:P.deptDisc(d)},l.map(item)));
     const bought=got.length>0&&panel({title:'Bought',action:clearBtn()},got.map(boughtRow));
     return{title:'Shopping',actions:share(open),
       body:h('div',{class:'cols c12'},h('div',{class:'stack'},top,standards(open),panel(null,row({title:'Add a receipt',sub:weekMoney(),lead:icon('receipt'),href:'#receipt',key:'receipt'}))),h('div',{class:'stack'},groups.length?h('div',{class:groups.length+!!bought>1?'cols c2 stack2':'stack'},groups,bought):panel(null,P.empty(emptyText(dr))),!groups.length&&bought,draft))};
-  }};
+  },
+  leave(){Buying.leave()}};
 const byDept=list=>{const by=new Map();for(const i of list){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}return[...by].sort((a,b)=>Depts.order(a[0],b[0]))};
 const share=open=>[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean);
 const clearBtn=()=>txt('Clear these',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'});
 const boughtRow=i=>row({title:i.name,sub:i.q?P.qty(i.q,i.u):null,done:true});
 const emptyText=dr=>dr?.items?.length?'Nothing is on your list yet. What your draft needs stands below.':'The list is empty. Type something above, or open a recipe and put what is missing on the list.';
-// what a meal still to be cooked today needs, as Meal planning in Morrow has it
-function todayNames(){
-  const t=App.today();
-  return new Set((HOST?.plan||[]).filter(x=>x.d===t&&!x.ok&&!x.done).map(x=>P.st().recipes[x.recipeId]?.name||x.name));
-}
-// In a wide window the controls stay where they are and only the list scrolls, in columns by department.
-function standing({open,got,ticked,q,add,draft,dr}){
-  const names=todayNames(),today=open.filter(i=>i.need.some(n=>names.has(n))),rest=open.filter(i=>!today.includes(i));
-  const group=(title,lead,list,cls='')=>h('section',{class:'sgroup'+cls+(list.length>8?' long':'')},h('h2',null,lead,h('span',null,title),h('small',null,list.length)),list.map(item));
-  const groups=[today.length&&group('For today’s meals',icon('clock'),today,' today'),...byDept(rest).map(([d,l])=>group(d||'Other',P.deptDisc(d),l))].filter(Boolean);
-  const counts=[`${open.length} to buy`,ticked.length&&`${ticked.length} ticked`,got.length&&`${got.length} bought`].filter(Boolean).join(', ');
-  const bar=h('div',{class:'shopbar'},h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main','aria-label':'Add'},icon('plus'))),
-    h('p',{class:'soft counts','aria-live':'polite'},counts),btn('Mark ticked as bought',()=>record(ticked.map(i=>i.id)),'',{'data-once':true,disabled:!ticked.length,key:'rec'}),
-    !HOST&&h('a',{class:'btn',href:'#receipt',key:'receipt'},icon('receipt'),'Add a receipt'));
-  const list=h('div',{class:'pane','data-pane':'shopping'},
-    groups.length?h('div',{class:'scols'},groups):h('p',{class:'soft sempty'},emptyText(dr)),
-    got.length>0&&h('section',{class:'sbought'},h('div',{class:'sbhead'},h('h2',null,'Bought',h('small',null,got.length)),clearBtn()),h('div',{class:'scols'},got.map(boughtRow))),
-    draft);
-  return{title:'Shopping',stands:true,actions:share(open),body:h('div',{class:'stack side shopw'},bar,standards(open,true),list)};
-}
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
 function standards(open,flat){
   const list=KN.standards(P.st()).slice(0,15);if(!list.length)return null;
@@ -119,5 +100,5 @@ function record(ids){
   }
   show();
 }
-window.Shopping={parseLine};
+window.Shopping={parseLine,record,itemSheet};
 })();

@@ -1,7 +1,7 @@
 // Offline start: own files network first, cache as the fallback. Open Food Facts and Google are never touched here.
-const VERSION='kogsnutrition-2026-12-25-6';
-const FILES=['./','index.html','style.css','generic-foods.js','departments.js','samples.js','core.js','receipt.js','off.js','sync.js','store.js','pictures.js','scan.js','app.js','boot.js',
-  'views/parts.js','views/food.js','views/today.js','views/scanner.js','views/pantry.js','views/receipt.js','views/cook.js','views/cooking.js','views/shopping.js','views/week.js','views/setup.js','views/syncing.js','views/more.js',
+const VERSION='kogsnutrition-2026-12-26-1';
+const FILES=['./','index.html','style.css','generic-foods.js','departments.js','samples.js','core.js','receipt.js','off.js','sync.js','store.js','pictures.js','dishes.js','scan.js','app.js','boot.js',
+  'views/parts.js','views/food.js','views/today.js','views/overview.js','views/scanner.js','views/pantry.js','views/receipt.js','views/recipes.js','views/stock.js','views/buying.js','views/cook.js','views/cooking.js','views/shopping.js','views/week.js','views/setup.js','views/syncing.js','views/more.js',
   'manifest.webmanifest','icon-180.png','icon-192.png','logo.webp','logo-dark.webp'];
 const READER=['../zxing-wasm-data.js','../zxing-reader.js','../pdfjs/pdf.min.mjs','../pdfjs/pdf.worker.min.mjs']; // cached when the scanner or a PDF receipt is first used
 const own=new Set([...FILES,...READER].map(f=>new URL(f,self.registration.scope).href));

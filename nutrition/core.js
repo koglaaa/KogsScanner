@@ -620,6 +620,14 @@ function planLine(tx, k, raw, count) {
   return key;
 }
 
+// The values of one portion as the recipe states them. They stand in while the ingredients have no complete values of their own.
+const estOf = r => {
+  const e = isObj(r?.est) ? Object.fromEntries(NKEYS.filter(k => isNum(r.est[k]) && r.est[k] >= 0).map(k => [k, r.est[k]])) : {};
+  return Object.keys(e).length ? e : null;
+};
+const estSum = e => Object.fromEntries(NKEYS.map(k => [k, { v: e[k] ?? null, known: e[k] === undefined ? 0 : 1, total: 1 }]));
+const estNeeded = (recipe, sum) => estOf(recipe) && (sum.kcal.v === null || sum.kcal.known < sum.kcal.total);
+
 function recipeRecord(r) {
   const name = text(r?.name);
   if (!name) fail('bad_input', 'A recipe needs a name.');
@@ -629,7 +637,8 @@ function recipeRecord(r) {
     active: optional(r.active), total: optional(r.total), keeps: optional(r.keeps),
     tags: (r.tags || []).map(String),
     ing: (r.ing || []).map(i => ({ n: text(i.n), q: isNum(i.q) && i.q > 0 ? i.q : null, u: unit(i.u) || i.u || null, aisle: text(i.aisle), foodId: i.foodId || null })),
-    steps: (r.steps || []).map(String), fav: !!r.fav, note: text(r.note)
+    steps: (r.steps || []).map(String), fav: !!r.fav, note: text(r.note),
+    ...(estOf(r) && { est: estOf(r) })
   };
 }
 
@@ -943,7 +952,7 @@ const OPS = {
     const loc = place(op.loc || 'fridge');
     const batchId = tx.newId();
     const sum = sumN((op.uses || []).filter(u => u.q !== 0).map(u => useIngredient(tx, u, batchId)));
-    const partial = divideSum(sum, portions);
+    const partial = estNeeded(recipe, sum) ? estSum(estOf(recipe)) : divideSum(sum, portions);
     const n = complete(partial);
     tx.put('lots', {
       id: batchId, kind: 'batch', foodId: null, recipeId: recipe.id, name: recipe.name, unit: 'portion', loc,
@@ -1099,13 +1108,14 @@ function scale(recipe, portions) {
 
 function recipeN(state, recipe) {
   const sum = sumN(recipe.ing.map(i => nutrients(findFood(state, i.foodId), i.q, i.u)));
-  return { perPortion: divideSum(sum, recipe.serves || 1) };
+  if (estNeeded(recipe, sum)) return { perPortion: estSum(estOf(recipe)), est: true };
+  return { perPortion: divideSum(sum, recipe.serves || 1), est: false };
 }
 
 // One portion as the diary counts it: like a cooked batch, without ingredients that have no amount.
 function recipePortion(state, recipe) {
   const sum = sumN(recipe.ing.filter(i => i.q !== null).map(i => nutrients(findFood(state, i.foodId), i.q, i.u)));
-  const partial = divideSum(sum, recipe.serves || 1);
+  const partial = estNeeded(recipe, sum) ? estSum(estOf(recipe)) : divideSum(sum, recipe.serves || 1);
   return { n: complete(partial), partial };
 }
 
