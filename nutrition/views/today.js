@@ -89,7 +89,7 @@ function hintList(){
 Views.today={
   render(sub){
     waterShow?.();
-    if(!App.wide())return sub==='week'?PhoneWeek.render():PhoneToday.render();
+    if(!App.wide())return sub==='week'?PhoneWeek.render():sub==='plan'?PhonePlan.render():PhoneToday.render();
     const d=App.day();
     return Overview.render(d,KN.day(P.st(),d),head(d));
   },

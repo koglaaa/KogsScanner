@@ -156,4 +156,5 @@ Below the phone width `views/phone.js` and `views/phone-*.js` draw their own pag
 - **The sheet** (`sync.js`) stays as backup and as the slow way when live sync is off.
 - **Photos** `photos.js`: the original in IndexedDB until it is in Drive, a small copy in the records' `media`. Upload through `../sync/Code.gs`; the id of the photo makes a repeated upload harmless. A photo deleted in Drive is uploaded again by a device that still has the original.
 - **Inside Morrow** `host.js` passes requests through Morrow, which allows only the addresses of Firebase and the user's script. Meal plan (`plan.js`) and water go both ways; nothing is written before the first data of Morrow has arrived.
+- **Plan my meals** `mealplan.js` (what to suggest, pure) and `views/phone-plan.js` (`#today/plan`): one draft for three ways, on the device only (`kogsnutrition-mealdraft`) until it is saved as `plan.set` operations. Dishes are handed to Morrow before the leftovers that need them. Not shown inside Morrow, which has its own planner.
 - **Example data** `example.js` lives in memory only: while it is on, nothing is saved or sent.

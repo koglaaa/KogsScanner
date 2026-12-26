@@ -43,7 +43,7 @@ function info(d,m,day){
 function subOf(i){
   const {x,state,entries,m,d}=i,r=recipeOf(x),out=[P.MEAL[m]],sum=KN.sumN(entries.map(e=>e.n)).kcal;
   if(state==='empty')return d<App.today()?'Nothing logged':'Nothing planned';
-  if(state==='skip')return 'Skipped';
+  if(state==='skip')return i.at?.name==='Food provided'?'Food provided':'Skipped';
   if(state==='eaten'){
     if(entries.length&&sum.v!==null&&P.track()!=='none')out.push((P.partial(sum)?'≥ ':'')+P.nval('kcal',sum.v)+' kcal');
     else out.push(x?.ok&&!entries.length?'Eaten, not logged':'Eaten');

@@ -45,10 +45,10 @@ function hear(){
   if(w.target!==told.target){if(told.target!==undefined||!st().profile.waterTarget)ops.push({t:'profile.save',profile:{waterTarget:w.target}});told.target=w.target;keep()}
   if(ops.length)quiet(...ops);
 }
-// shared data → Morrow
+// shared data → Morrow. Dishes go before leftovers: a portion of a dish that Morrow does not know yet would count as cooked
 function hand(){
   const {more}=HOST;if(!more.days||more.wait)return;
-  if(Object.keys(more.days).length)for(const x of Object.values(st().plan))if(x.want)once('plan'+x.id+x.up,async()=>{
+  if(Object.keys(more.days).length)for(const x of Object.values(st().plan).sort((a,b)=>(a.kind==='left')-(b.kind==='left')))if(x.want)once('plan'+x.id+x.up,async()=>{
     const {want,at,up,id,...row}=x;
     try{await HOST.ask('plan',row)}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id});hear()}
   });

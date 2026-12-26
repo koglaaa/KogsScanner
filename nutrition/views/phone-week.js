@@ -2,7 +2,7 @@
 // Meals read and act exactly as on Today (phone-today.js).
 (function(){'use strict';
 const {h,icon,sheet,run}=App;
-const {btn,row,ib}=P;
+const {btn,row,ib}=P,go_=App.go;
 let shift=0,on=false,y=0; // shift: weeks from the one that starts today. y: where the page stood when it was left
 
 function dayCard(d){
@@ -54,6 +54,7 @@ function render(){
       h('div',{class:'pw-switch'},ib('left','Seven days before',()=>go(-1),{key:'pw-prev'}),
         h('button',{type:'button',class:'txt',key:'pw-now','aria-label':shift?'Back to the days from today':'Days shown',onclick:()=>go(-shift)},shift?range:'Next 7 days, '+range),
         ib('right','Seven days after',()=>go(1),{key:'pw-next'})),
+      !window.HOST&&btn(PhonePlan.open()?'Continue your meal plan':'Plan my meals',()=>go_('#today/plan'),'main',{key:'pw-plan'}),
       summary(days),days.map(dayCard),
       window.HOST&&h('div',{class:'pw-host'},draft&&h('p',{class:'soft'},`Your draft for ${draft.label} is not saved yet.`),btn('Open Meal planning',()=>HOST.send({op:'open',arg:'meals'}),'',{key:'pw-morrow'})))};
 }
