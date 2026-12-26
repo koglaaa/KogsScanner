@@ -1,7 +1,7 @@
 // Today: what was eaten, meal by meal, and what needs a look.
 (function(){'use strict';
 const {h,icon,sheet,run,closeAll,go,Views}=App;
-const {btn,txt,ib,row,panel,field,input,numIn,choice,amount,label}=P;
+const {btn,txt,ib,row,field,input,numIn,choice,amount,label}=P;
 
 const kcalFig=sum=>P.track()==='none'?null:sum.kcal.total&&sum.kcal.v===null?P.fig('–','kcal'):P.sfig('kcal',sum.kcal);
 const setDay=d=>{App.date=d===App.today()?null:d;App.redraw()};
@@ -13,36 +13,11 @@ function head(d){
     h('div',{class:'datebtn'},h('h1',null,near?near+', ':'',near?P.D(d,{day:'numeric',month:'short'}):P.dweek(d)),pick),
     ib('right','Day after',()=>setDay(KN.addDays(d,1)),{key:'next'}))];
 }
-function dayTable(d,day){
-  const keys=P.track()==='all'?KN.NKEYS:P.MACROS;
-  const used=KN.MEALS.filter(m=>day.meals[m].length);
-  const cols=[...(used.length>1?used.map(m=>({head:P.MEAL[m],sum:KN.sumN(day.meals[m].map(e=>e.n))})):[]),{head:'Day',sum:day.sum}];
-  return label(cols,{keys,targets:P.prof().targets,unknown:'–'});
-}
-function sumPanel(d,day){
-  if(P.track()==='none')return null;
-  const wide=h('div',{class:'onlywide'},panel({title:'Nutrition values'},h('div',{class:'pbody'},day.logged?[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]:h('p',{class:'soft'},'Nothing logged'))));
-  const tg=P.prof().targets||{},own=P.MACROS.filter(k=>tg[k]!=null).map(k=>`${P.nval(k,tg[k])} ${k==='kcal'?'kcal':'g '+P.SHORT[k].toLowerCase()}`);
-  const phone=h('section',{class:'hero onlyphone','aria-label':'Values of the day'},
-    h('div',{class:'top'},h('p',{class:'kc'},h('span',null,P.partial(day.sum.kcal)?'Eaten, at least':'Eaten'),h('b',null,day.sum.kcal.v===null?'–':P.nval('kcal',day.sum.kcal.v)),' kcal'),
-      day.logged?txt('All values',()=>sheet({title:'Values, '+P.dweek(d),body:[dayTable(d,day),h('p',{class:'note'},P.gaps(day.sum))]}),{key:'details'}):h('a',{class:'txt',href:'#scan'},'Scan food')),
-    h('dl',null,P.MACROS.slice(1).map(k=>{const s=day.sum[k];return h('div',null,h('dt',null,P.SHORT[k]),h('dd',null,P.partial(s)&&[h('span',{class:'vh'},'at least '),h('span',{'aria-hidden':'true'},'≥\u202f')],s.v===null?'–':P.nval(k,s.v),h('small',null,' g')))})),
-    h('p',{class:'foot'},!day.logged?'Nothing logged':P.gaps(day.sum)||(own.length?'Your own values: '+own.join(', '):`${day.sum.kcal.total} ${P.plural(day.sum.kcal.total,'entry','entries')}`)));
-  return [phone,wide];
-}
 const GO={review:'#pantry/dates',portions:'#pantry',backup:'#more/backup',sync:'#more/sync',pantry:'#pantry',recipes:'#cook'};
 const LEAD={blocked:'stop',soon:'alert',portions:'pot',backup:'copy',copy:'copy',pantry:'pantry',rhythm:'cook'};
 const COPY='copy:alone'; // key under which the hint about a copy without sync is put aside
 const LATE='sync:late';
 const USE={blocked:'pantry',soon:'pantry',pantry:'pantry',portions:'cook',rhythm:'cook'};
-// what should be eaten next, with its date; the same rule and the same "hide" as the hint of the core
-const MOST=4;
-function soon(d){
-  const use=P.prof().uses,off=P.st().hints.soon?.until,all=KN.stock(P.st(),App.today()).filter(s=>s.state==='soon'||s.state==='check');
-  if(d!==App.today()||!all.length||Array.isArray(use)&&!use.includes('pantry')||off&&App.today()<off)return null;
-  return panel({title:'Use up soon',action:[all.length>MOST&&h('a',{class:'txt',href:'#pantry/dates',key:'soon-all'},`Show all ${all.length}`),ib('close','Hide “Use up soon” for two days',()=>run({t:'hint.dismiss',key:'soon',until:KN.addDays(App.today(),2)},{say:'Hidden for two days'}),{key:'soon-x'})]},
-    all.slice(0,MOST).map(s=>row({title:s.lot.name,sub:P.status(s),lead:s.lot.kind==='batch'?P.disc('lunch','m'):P.deptDisc(P.deptOf(s.lot)),fig:P.qfig(s.q,P.lotUnit(s.lot)),onclick:()=>Pantry.open(s.lot.id),key:'soon-'+s.lot.id})));
-}
 // ---- what is planned in Morrow ----
 // Four different things: planned, cooked, eaten (ticked in Meal planning) and logged (in the diary, with its values).
 // "Log as eaten" or "Add nutrition" makes an entry that carries the slot of the plan; the plan shows that meal as eaten
@@ -54,7 +29,6 @@ function isLogged(x){
   return Object.values(st.diary).some(e=>e.slot===x.slot||!e.slot&&id&&e.d===x.d&&e.meal===x.meal&&(e.recipeId===id||st.lots[e.lotId]?.recipeId===id));
 }
 const planOf=(d,m)=>Plan.list().filter(x=>x.d===d&&(!m||x.meal===m)&&!isLogged(x));
-const recipeHref=x=>recipeOf(x)?'#cook/'+encodeURIComponent(x.recipeId):null;
 const KIND={quick:'Quick meal',out:'Eating out',takeaway:'Takeaway'};
 const how=x=>x.kind==='cook'?(x.done?'Cooked':'To cook'):x.kind==='left'?(x.done?'Heat up':'From cooked portions'):KIND[x.kind]||'';
 const stateText=x=>x.ok?'Eaten, nutrition not logged':x.kind==='cook'&&x.done?'Cooked, not eaten yet':['Planned',how(x).toLowerCase()].filter(Boolean).join(', ');
@@ -74,9 +48,6 @@ function logWord(x){
   return !r||P.track()!=='none'&&(lot?lot.lot.n?.kcal:KN.recipePortion(P.st(),r).partial.kcal.v)!=null?'Add nutrition':'Complete log';
 }
 const logBtn=x=>{const t=logWord(x);return btn(t,()=>logPlanned(x),'small',{'data-once':true,key:'log-'+x.slot,'aria-label':t+': '+x.name})};
-const planMain=(x,text)=>recipeHref(x)?h('a',{class:'tap',href:recipeHref(x),key:'p-'+x.slot},text):h('div',{class:'still'},text);
-const planText=(x,next)=>h('span',{class:'rt'},h('b',null,x.name),h('small',null,[next&&'Up next',x.t,stateText(x)].filter(Boolean).join(' · ')));
-const plannedRow=(x,next)=>h('div',{class:'row plan'+(next?' next':'')},planMain(x,planText(x,next)),x.d<=App.today()&&h('span',{class:'logb'},logBtn(x)));
 // the hour from which a meal is no longer the next one, and the one it is eaten at when the plan says no time
 const OVER={breakfast:10.5,lunch:14.5,snack:17.5,dinner:22},AT={breakfast:8,lunch:12.5,snack:16,dinner:19};
 const atOf=x=>{const [a,b]=String(x.t||'').split(':').map(Number);return x.t&&a>=0?a+(b||0)/60:AT[x.meal]};
@@ -88,35 +59,10 @@ function nextMeal(d){
 }
 const planBtn=(t,p,cls='main')=>btn(t,()=>HOST.send({op:'open',arg:'meals'}),cls,p);
 const noPlan=()=>({text:HOST.more.draft?`Your draft for ${HOST.more.draft.label} is not saved yet.`:'Plan your meals, and the next one stands here.',btn:HOST.more.draft?'Open the draft':'Plan my meals'});
-function nextPanel(d){
-  if(!window.HOST||d!==App.today())return null;
-  const x=nextMeal(d);
-  if(!x){const n=noPlan();return panel(null,h('div',{class:'nextm'},h('div',null,h('small',null,'Next meal'),h('h2',null,'Nothing planned'),h('p',{class:'soft'},n.text)),planBtn(n.btn,{key:'next-plan'})))}
-  const r=recipeOf(x),min=x.kind==='cook'&&!x.done&&r?.total?`${r.total} min`:null;
-  return panel(null,h('div',{class:'nextm'},h('div',null,h('small',null,`Next: ${P.MEAL[x.meal].toLowerCase()} ${x.d===d?'today':'tomorrow'}`),h('h2',null,x.name),h('p',{class:'soft'},[how(x),min].filter(Boolean).join(', ')||'Planned')),
-    r?h('a',{class:'btn main',href:recipeHref(x),key:'next-open'},'Open recipe'):planBtn('Open the plan',{key:'next-plan'})));
-}
-const entryRow=(e,note)=>row({title:e.name,sub:[e.q?P.qty(e.q,e.u,!!e.foodId):e.note||'Quick entry',note].filter(Boolean).join(', '),fig:P.track()==='none'?null:e.n.kcal===null?P.fig('–','kcal'):P.fig(P.nval('kcal',e.n.kcal),'kcal'),onclick:()=>entrySheet(e.id),key:'e-'+e.id});
-const planLink=(title,sub,lead,key)=>row({title,sub,lead,onclick:()=>HOST.send({op:'open',arg:'meals'}),key});
-function weekPanel(d){
-  if(d!==App.today())return null;
-  const {week,draft}=window.HOST?.more||{},prep=Plan.prep(),buy=Object.values(P.st().shop).filter(i=>!i.bought&&!i.checked).length;
-  return panel({title:'This week'},
-    week&&planLink(week.planned?`${week.planned} ${P.plural(week.planned,'meal')} planned until Sunday`:'No meals planned until Sunday',week.open?`${week.open} still open`:null,icon('clock'),'w-plan'),
-    prep&&planLink(`Prepare ${P.dayName(prep.d)||P.dweek(prep.d)}, ${prep.from} to ${prep.to}`,P.list(prep.what),icon('pot'),'w-prep'),
-    row({title:buy?`${buy} ${P.plural(buy,'item')} to buy`:'Nothing on your shopping list',sub:draft?.items.length?`${draft.items.length} more in your draft for ${draft.label}`:null,lead:icon('shopping'),href:'#shopping',key:'w-shop'}));
-}
 // ---- water ----
 const litre=ml=>(ml/1000).toFixed(2);
 // {ml} adds, {drop} takes back, {target} is a new target
 const drink=({ml,drop,target})=>ml?Plan.drink(App.day(),ml):drop?run({t:'water.del',waterId:drop},{undo:false}):run({t:'profile.save',profile:{waterTarget:target}});
-function waterPanel(d){
-  if(d>App.today())return null;
-  const w=Plan.water(d);
-  return panel({title:'Water',fig:h('span',null,h('b',null,litre(w.ml)),` / ${litre(w.target)} L`),action:txt('Edit',waterSheet,{key:'water-edit','aria-label':'Correct the amounts or change the target'})},
-    h('div',{class:'water'},h('div',{class:'bar',role:'progressbar','aria-label':'Water today','aria-valuemin':'0','aria-valuemax':String(w.target),'aria-valuenow':String(Math.min(w.ml,w.target))},h('i',{style:`width:${Math.min(100,w.ml/w.target*100)}%`})),
-      h('div',{class:'btns'},btn('+250 ml',()=>drink({ml:250}),'small',{key:'water-250'}),btn('+500 ml',()=>drink({ml:500}),'small',{key:'water-500'}),btn('Other amount',waterSheet,'small',{key:'water-own'}))));
-}
 let waterShow=null;
 function waterSheet(){
   const s=sheet({title:'Water today',onclose:()=>{waterShow=null}}),own=P.numIn(null,'ml'),goal=P.numIn(Plan.water(App.day()).target,'ml'),top=h('div',{class:'stack'}),num=x=>KN.parseNum(x.input.value);
@@ -140,19 +86,15 @@ function hintList(){
     const lead=icon(LEAD[x.kind]||'alert');if(['blocked','soon'].includes(x.kind))lead.classList.add('check');
     return row({title:x.text,sub:x.sub,lead,href:GO[x.action]||'#pantry',after:ib('close','Hide: '+x.text,()=>run({t:'hint.dismiss',key:x.key,until:KN.addDays(App.today(),['blocked','soon'].includes(x.kind)||x.key===LATE?2:7)},{say:'Hidden for a few days'}))})})};
 }
-function hints(){const l=hintBody();return l.length?panel({title:'Needs attention'},l):null}
 Views.today={
-  render(){
+  render(sub){
     waterShow?.();
-    const d=App.day(),day=KN.day(P.st(),d);
-    if(App.wide())return Overview.render(d,day,head(d));
-    const meals=KN.MEALS.map(m=>{
-      const list=day.meals[m],sum=KN.sumN(list.map(e=>e.n));
-      return panel({title:P.MEAL[m],lead:P.disc(m,'m'),fig:list.length?kcalFig(sum):null,action:ib('plus',`Add to ${P.MEAL[m].toLowerCase()}`,()=>addSheet(d,m),{key:'add-'+m})},
-        planOf(d,m).map(x=>plannedRow(x)),list.map(e=>entryRow(e)));
-    });
-    return{title:'Today',head:head(d),body:h('div',{class:'cols c21'},h('div',{class:'stack mealcol'},nextPanel(d),meals),h('div',{class:'stack sumcol'},waterPanel(d),weekPanel(d),sumPanel(d,day),soon(d),hints()))};
-  }};
+    if(!App.wide())return sub==='week'?PhoneWeek.render():PhoneToday.render();
+    const d=App.day();
+    return Overview.render(d,KN.day(P.st(),d),head(d));
+  },
+  leave(){window.PhoneWeek?.leave()},
+  enter(sub){if(sub==='week'&&!App.wide())PhoneWeek.enter()}};
 
 // ---- add something to a meal ----
 let addTab='recent'; // stays while the app is open
