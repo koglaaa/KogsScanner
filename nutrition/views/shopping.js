@@ -30,6 +30,7 @@ Views.shopping={
   },
   // on the phone a change updates the rows where they are; nothing is built again
   update(){if(!App.wide()&&PhoneShopping.update())return;PhoneShopping.leave();App.redraw()},
+  keepsTyping:()=>!App.wide(), // that update never touches the field, so a change from elsewhere need not wait
   enter(){if(!App.wide())PhoneShopping.enter()},
   leave(){Buying.leave();PhoneShopping.leave()}};
 const share=open=>[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean);
