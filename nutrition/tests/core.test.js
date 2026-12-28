@@ -196,6 +196,32 @@ test('750 g needed with 250 g in stock is 500 g short; checking moves no stock; 
   assert.ok(b.s.tomb[item]);
 });
 
+test('clearing the shopping list removes only its rows and is undoable', () => {
+  const b = box();
+  const itemIds = step(b, 'shop.add', { items: [{ name: 'Rice', q: 1, u: 'kg' }, { name: 'Tea', q: 1, u: 'pack' }] }).ids;
+  step(b, 'shop.buy', { itemId: itemIds[0], q: 1, u: 'kg', cents: 250, d: TODAY, stock: { loc: 'pantry' } });
+  step(b, 'receipt.add', { rid: 'receipt-clear-test', receiptId: 'receipt-clear-test', kind: 'receipt', store: 'Shop', d: TODAY,
+    rows: [{ name: 'Milk', count: 1, q: 1000, u: 'ml', cents: 129, stock: true, loc: 'fridge' }] });
+  const before = b.s, buys = JSON.stringify(b.s.buys), lots = JSON.stringify(b.s.lots), total = Object.keys(b.s.shop).length;
+  assert.equal(total, 2);
+  const clear = step(b, 'shop.clearAll', {});
+  const after = b.s;
+  assert.equal(clear.ids.length, total);
+  assert.deepEqual(Object.keys(b.s.shop), []);
+  assert.ok(clear.ids.every(id => b.s.tomb[id]));
+  assert.deepEqual([JSON.stringify(b.s.buys), JSON.stringify(b.s.lots)], [buys, lots]);
+  assert.equal(KN.hasReceipt(b.s, 'receipt-clear-test'), true);
+
+  b.s = Sync.revert(b.s, KN.withoutChange(b.s, before, after), NOW + 100);
+  assert.equal(Object.keys(b.s.shop).length, total);
+  assert.deepEqual([JSON.stringify(b.s.buys), JSON.stringify(b.s.lots)], [buys, lots]);
+  assert.equal(KN.hasReceipt(b.s, 'receipt-clear-test'), true);
+
+  const emptyList = box();
+  assert.deepEqual(step(emptyList, 'shop.clearAll', {}), { ids: [] });
+  assert.deepEqual(Object.keys(emptyList.s.shop), []);
+});
+
 test('barcodes', () => {
   assert.equal(KN.checkCode('4006381333931').ok, true);
   assert.equal(KN.checkCode('4006381333932').ok, false);
@@ -396,7 +422,7 @@ test('buy.edit and buy.del change spending only', () => {
   step(b, 'buy.edit', { buyId: id, cents: 99, store: '', name: 'Milk' });
   assert.deepEqual([b.s.buys[id].cents, b.s.buys[id].store, b.s.buys[id].name], [99, null, 'Milk']);
   step(b, 'buy.del', { buyId: id });
-  assert.deepEqual([Object.keys(b.s.buys), KN.stock(b.s, TODAY).length, KN.hasReceipt(b.s, 'a')], [[], 1, false]);
+  assert.deepEqual([Object.keys(b.s.buys), b.s.buys[id].excluded, KN.stock(b.s, TODAY).length, KN.hasReceipt(b.s, 'a')], [[id], true, 1, true]);
 });
 
 test('lot.link: a piece becomes a pack, and undoing an earlier meal returns the same share', () => {

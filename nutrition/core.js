@@ -883,20 +883,32 @@ function addRow(tx, row, head) {
   if (row.buyId) {
     // bought by hand before the receipt came: it only learns its price and shop. Pantry and list are done already
     const buy = need(tx, 'buys', row.buyId);
-    tx.update('buys', buy, { cents, store: head.store, d: head.d, rid: head.rid });
+    tx.update('buys', buy, {
+      cents, store: head.store, d: head.d, rid: head.rid, receiptId: head.receiptId,
+      source: head.source, receiptTotal: head.total, receiptTime: head.time, attachment: head.attachment,
+      printed: text(row.printed) || buy.printed || name, unitWarning: text(row.unitWarning) || null
+    });
     if (row.mark !== false && row.printed && markId(row.printed) !== markId(name)) putMark(tx, text(row.printed), { foodId: buy.foodId, loc, stock: !!row.stock, as: buy.name });
     return { buyId: buy.id, lotId: null };
   }
   const item = row.itemId ? need(tx, 'shop', row.itemId) : null;
   let buyId = null;
   if (head.kind === 'receipt') {
-    buyId = tx.create('buys', { name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid }).id;
+    buyId = tx.create('buys', {
+      name, foodId, q, u, cents, store: head.store, d: head.d, itemId: item ? item.id : null, rid: head.rid,
+      receiptId: head.receiptId, source: head.source, receiptTotal: head.total, receiptTime: head.time, attachment: head.attachment,
+      printed: text(row.printed) || name, unitWarning: text(row.unitWarning) || null
+    }).id;
   }
   // what was ticked in the shop is done, whatever size the pack had; else a smaller purchase leaves the rest
   const took = buyId || `${tx.base}:${item?.id}`;
   if (item?.checked) tx.update('shop', item, { take: { id: took, q: item.q, u: item.u }, bought: true });
   else if (item) settleItem(tx, item, food, q, u, took);
   const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }).id : null;
+  if (buyId && lotId) {
+    const buy = need(tx, 'buys', buyId);
+    tx.update('buys', buy, { lotId });
+  }
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
     // a size that came from the linked food stays with the food, so a corrected pack counts next time
@@ -940,7 +952,13 @@ const OPS = {
     const rid = haul ? null : text(op.rid) || null;
     if (!op.again && hasReceipt(tx.state, rid)) fail('repeat', 'This receipt was added before.');
     const d = haul && !op.d ? tx.today : needDate(op.d);
-    const head = { kind: op.kind, rid, d, store: text(op.store) || null };
+    const receiptId = haul ? null : text(op.receiptId) || (rid && !op.again ? rid : `${rid || 'receipt'}:${op.id}`);
+    const head = {
+      kind: op.kind, rid, receiptId, d, store: text(op.store) || null,
+      source: ['pdf', 'photo', 'text'].includes(op.source) ? op.source : 'text',
+      total: price(op.total), time: text(op.time) || null,
+      attachment: ['pending', 'failed', 'saved', 'none'].includes(op.attachment) ? op.attachment : 'none'
+    };
     // The same receipt, entered on two devices before they met, gets the same ids there, so that a merge joins it instead of
     // counting it twice. A receipt that was undone or deleted here before gets new ids: the old ones carry their tombstones.
     const twin = row => `${rid}:${markId(row?.printed || row?.name)}`, times = new Map();
@@ -953,12 +971,18 @@ const OPS = {
       }
       return addRow(tx, row, head);
     });
-    return { buys: done.map(x => x.buyId).filter(Boolean), lots: done.map(x => x.lotId).filter(Boolean) };
+    return { receiptId, buys: done.map(x => x.buyId).filter(Boolean), lots: done.map(x => x.lotId).filter(Boolean) };
   },
   'buy.del'(tx, { buyId }) {
-    need(tx, 'buys', buyId);
-    tx.remove('buys', buyId);
-    return { id: buyId };
+    const buy = need(tx, 'buys', buyId);
+    tx.update('buys', buy, { excluded: true });
+    return { id: buyId, excluded: true };
+  },
+  'buy.restore'(tx, { buyId }) {
+    const buy = need(tx, 'buys', buyId);
+    if (buy.reversed) fail('bad_input', 'A reversed receipt cannot be restored to spending.');
+    tx.update('buys', buy, { excluded: false });
+    return { id: buyId, excluded: false };
   },
   'buy.edit'(tx, op) {
     const buy = need(tx, 'buys', op.buyId);
@@ -969,6 +993,53 @@ const OPS = {
     if (op.name !== undefined) patch.name = text(op.name) || fail('bad_input', 'A name is needed.');
     tx.update('buys', buy, patch);
     return { id: buy.id };
+  },
+  'buy.correct'(tx, op) {
+    const buy = need(tx, 'buys', op.buyId);
+    if (!(buy.receiptId || buy.rid)) fail('bad_input', 'Only a receipt line can be corrected here.');
+    const q = positive(op.q), u = knownUnit(op.u), cents = op.cents === undefined ? buy.cents : price(op.cents);
+    const food = knownFood(tx, buy.foodId);
+    let lot = buy.lotId ? need(tx, 'lots', buy.lotId) : null;
+    if (lot) {
+      const before = convert(food, buy.q, buy.u, lot.unit), after = convert(food, q, u, lot.unit);
+      if (before === null || after === null) fail('bad_unit', 'The corrected amount does not fit this pantry lot.');
+      move(tx, lot.id, after - before, 'correct', buy.id);
+    }
+    const item = buy.itemId && get(tx.state.shop, buy.itemId);
+    if (item && has(item.g || {}, buy.id)) {
+      const got = convert(food, q, u, item.u);
+      if (got === null) fail('bad_unit', 'The corrected amount does not fit the shopping-list item.');
+      tx.update('shop', item, { take: { id: buy.id, q: got, u: item.u } });
+    }
+    tx.update('buys', buy, { q, u, cents });
+    return { id: buy.id, lotId: lot?.id || null };
+  },
+  'receipt.attachment'(tx, op) {
+    const rows = Object.values(tx.state.buys).filter(b => (b.receiptId || b.rid) === op.receiptId);
+    if (!rows.length) fail('missing', 'This receipt no longer exists.');
+    if (!['failed', 'saved', 'none'].includes(op.status)) fail('bad_input', 'Unknown attachment status.');
+    for (const buy of rows) tx.update('buys', buy, { attachment: op.status });
+    return { receiptId: op.receiptId, status: op.status };
+  },
+  'receipt.reverse'(tx, op) {
+    const rows = Object.values(tx.state.buys).filter(b => (b.receiptId || b.rid) === op.receiptId);
+    if (!rows.length) fail('missing', 'This receipt no longer exists.');
+    let reversed = 0, stock = 0;
+    for (const buy of rows) {
+      if (buy.reversed) continue;
+      if (buy.lotId && get(tx.state.lots, buy.lotId)) {
+        const remaining = lotQty(tx.state, buy.lotId);
+        if (remaining > 0) {
+          move(tx, buy.lotId, -remaining, 'undo', buy.id);
+          stock += remaining;
+        }
+      }
+      const item = buy.itemId && get(tx.state.shop, buy.itemId);
+      if (item && has(item.g || {}, buy.id)) tx.update('shop', item, { take: { id: buy.id, q: 0, u: item.u } });
+      tx.update('buys', buy, { reversed: true, reversedAt: tx.now });
+      reversed++;
+    }
+    return { receiptId: op.receiptId, reversed, stock };
   },
   'lot.link'(tx, { lotId, foodId }) {
     const lot = need(tx, 'lots', lotId);
@@ -1212,6 +1283,7 @@ const OPS = {
     let buy = tx.create('buys', { name, foodId, q, u, cents, store: text(op.store) || null, d, itemId: item ? item.id : null });
     if (item) settleItem(tx, item, food, q, u, buy.id);
     const lot = op.stock ? addStock(tx, food, name, op, { ...op.stock, bought: d }) : null;
+    if (lot) buy = tx.update('buys', buy, { lotId: lot.id });
     const plan = planPart(item, food, q, u, lot);
     if (plan) buy = tx.update('buys', buy, { plan });
     return { id: buy.id, lotId: lot ? lot.id : null };
@@ -1223,6 +1295,11 @@ const OPS = {
   },
   'shop.clear'(tx) {
     const ids = Object.values(tx.state.shop).filter(i => i.bought).map(i => i.id);
+    for (const id of ids) tx.remove('shop', id);
+    return { ids };
+  },
+  'shop.clearAll'(tx) {
+    const ids = Object.keys(tx.state.shop);
     for (const id of ids) tx.remove('shop', id);
     return { ids };
   },
@@ -1375,7 +1452,7 @@ function week(state, mondayYmd) {
   const inWeek = d => d >= mondayYmd && d <= end;
   const entries = Object.values(state.diary).filter(e => inWeek(e.d));
   const loggedDays = new Set(entries.map(e => e.d)).size;
-  const buys = Object.values(state.buys).filter(b => inWeek(b.d));
+  const buys = Object.values(state.buys).filter(b => inWeek(b.d) && !b.reversed && !b.excluded);
   // Undo keeps the move and adds an opposite one ("undo:<move>:<time>"), so what was undone is left out here
   const undone = new Set(Object.values(state.moves).filter(m => m.why === 'undo' && m.id.startsWith('undo:')).map(m => m.id.slice(5, m.id.lastIndexOf(':'))));
   const moves = Object.values(state.moves).filter(m => !undone.has(m.id));
@@ -1387,7 +1464,7 @@ function week(state, mondayYmd) {
   return {
     loggedDays, avg: divideSum(sumN(entries.map(e => e.n)), loggedDays || 1), cooked,
     spentCents: buys.reduce((s, b) => s + (b.cents || 0), 0),
-    buysWithoutPrice: buys.filter(b => b.cents === null).length, wasted
+    buysWithoutPrice: buys.filter(b => b.cents == null).length, wasted
   };
 }
 
@@ -1497,12 +1574,13 @@ function product(state, name, foodId = null) {
 function standards(state, least = 2) {
   const groups = new Map();
   for (const buy of Object.values(state.buys)) {
+    if (buy.reversed || buy.excluded) continue;
     const mark = markOf(state, buy.name);
     const found = findFood(state, buy.foodId) || findFood(state, mark?.foodId);
     const key = found ? 'f:' + found.id : 'n:' + norm(buy.name);
     const g = groups.get(key) || { key, food: found, buys: [], purchases: new Set() };
     g.buys.push(buy);
-    g.purchases.add(buy.rid || 'd:' + buy.d);
+    g.purchases.add(buy.receiptId || buy.rid || 'd:' + buy.d);
     groups.set(key, g);
   }
   const lots = Object.values(state.lots).sort((a, b) => a.at - b.at);
@@ -1917,7 +1995,7 @@ const plan = state => Object.values(state.plan || {}).filter(r => r.meal && r.ki
 const water = (state, d) => { const list = Object.values(state.water || {}).filter(w => w.d === d).sort((a, b) => a.at - b.at); return { list, ml: list.reduce((s, w) => s + w.ml, 0) }; };
 // By hand bought in the days before a receipt and without a price of its own: the receipt line may be this purchase.
 function boughtByHand(state, { foodId, name }, d) {
-  return Object.values(state.buys).filter(b => !b.rid && b.cents === null && b.d <= addDays(d, 3) && b.d >= addDays(d, -3) && sameThing(b, { foodId, name })).sort((a, b) => a.at - b.at);
+  return Object.values(state.buys).filter(b => !b.rid && !b.reversed && !b.excluded && b.cents === null && b.d <= addDays(d, 3) && b.d >= addDays(d, -3) && sameThing(b, { foodId, name })).sort((a, b) => a.at - b.at);
 }
 
 /* ---------- exchange with KogsKalender ---------- */

@@ -98,12 +98,14 @@ function paint(){
 // ---- after the list: what was bought, what is often bought, receipts ----
 function extras(m){
   const w=KN.week(P.st(),KN.monday(App.today())),budget=P.num(P.prof().budget),money=`${P.eur(w.spentCents)}${budget?' of '+P.eur(budget*100):''} spent this week`;
-  const sig=JSON.stringify([m.got.map(i=>i.id+i.name+i.q),m.open.map(i=>i.name),Object.keys(P.st().buys).length,money]);
+  const sig=JSON.stringify([m.all.map(i=>i.id+i.name+i.q),Object.keys(P.st().buys).length,money]);
   if(sig===page.sig)return;page.sig=sig;
   const often=Shopping.standards(m.open);
   const bought=m.got.length>0&&h('details',{class:'panel ps-bought',open:showBought,ontoggle:e=>showBought=e.target.open},h('summary',{key:'bought'},`Bought already (${m.got.length})`),
     h('div',{class:'rows'},m.got.map(i=>row({title:i.name,sub:amountOf(i)||null,done:true}))),h('div',{class:'pbody'},btn('Clear bought items',()=>run({t:'shop.clear'},{say:'Cleared'}),'small',{key:'clear'})));
-  page.extras.replaceChildren(...[page.draft,bought,often,panel(null,row({title:'Receipts and spending',sub:money,lead:icon('receipt'),href:'#receipt',key:'receipt'}))].filter(Boolean));
+  const clear=m.all.length&&panel({title:'Shopping list'},h('div',{class:'pbody stack'},h('p',{class:'soft'},`${m.all.length} ${P.plural(m.all.length,'item')} on the list`),
+    btn('Clear entire list',page.clearList,'red',{key:'clear-all'})));
+  page.extras.replaceChildren(...[page.draft,bought,often,clear,panel(null,row({title:'Receipts and spending',sub:money,lead:icon('receipt'),href:'#receipt',key:'receipt'}))].filter(Boolean));
 }
 
 // ---- quick add ----
@@ -199,6 +201,7 @@ function finish(){
     receipt.addEventListener('change',()=>s.close());if(receipt.tagName==='BUTTON')receipt.addEventListener('click',()=>s.close());
     s.title('Finish shopping',`${l.length} ${P.plural(l.length,'item')} in the basket`);
     s.body(h('div',{class:'stack'},h('p',{class:'note'},'Change an amount if you bought something else. If you bought less, the rest stays on the list. Prices are optional.'),h('div',null,rows),receipt,
+      h('a',{class:'txt',href:'#receipt/history'},'Receipt history'),
       h('div',{class:'btns'},txt('Set dates and places one by one',()=>{s.close();Shopping.record(ticked().map(i=>i.id))},{key:'one'}))));
     s.foot(btn(`Move ${l.length} to Pantry`,confirm,'main',{'data-once':true,key:'mv'}));
   }
@@ -233,7 +236,7 @@ function closeMode(){if(!over)return;over.el.remove();over=null;document.body.cl
 function leaveMode(){App.save('shop-mode',{on:false,closed:{}});closeMode();paint();document.querySelector('#head [data-k=mode]')?.focus({preventScroll:true})}
 
 window.PhoneShopping={
-  render({draft,emptyText}){
+  render({draft,emptyText,clearList}){
     const hd=Phone.head('Shopping'),count=h('p',{class:'ps-count','aria-live':'polite'}),share=tool(SHARE,'Share the list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),'share');
     const filters=Object.fromEntries(FILTERS.map(([v,t])=>[v,h('button',{type:'button',key:'f-'+v,onclick:()=>{
       filter=v;App.save('shop-filter',v);paint();
@@ -244,7 +247,7 @@ window.PhoneShopping={
     const L=list(false),empty=h('div',{class:'panel ps-empty',hidden:true},h('p',{class:'soft'}));
     const bar=h('button',{type:'button',class:'ps-bar',key:'finish',hidden:true,onclick:finish},h('span'),h('b',null,'Finish shopping'));
     const room=h('div',{class:'ps-room',hidden:true}),more=h('div',{class:'stack'});
-    page={count,share,filters,tabs,stick,list:L,empty,emptyText,bar,room,extras:more,draft,sig:null};
+    page={count,share,filters,tabs,stick,list:L,empty,emptyText,bar,room,extras:more,draft,clearList,sig:null};
     paint();if(typed)f.offer();
     if(mode().on&&!over){openMode();paint()}else if(over)paint();
     return{title:'Shopping',head:hd,actions:[share,tool(FULL,'Shopping mode: large list, screen stays on',enterMode,'mode')],body:[count,stick,L.el,empty,more,room,bar]};

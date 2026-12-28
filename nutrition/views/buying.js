@@ -67,7 +67,7 @@ function basket(open,ticked){
     h('div',{class:'cbody','data-pane':'basket'},n?h('ul',{class:'blist'},ticked.map(i=>h('li',null,icon('check'),h('b',null,i.name),h('span',null,i.q?P.qty(i.q,i.u):'')))):h('p',{class:'soft'},'Tick what you buy. When you are done, move it all to Pantry with one click or take a photo of the receipt.'),
       got.length>0&&h('section',null,h('h3',null,'Bought already',h('small',null,got.length),txt('Clear',()=>run({t:'shop.clear'},{say:'Cleared'}),{key:'clear'})),h('ul',{class:'blist old'},got.map(x=>h('li',null,icon('check'),h('b',null,x.name),h('span',null,x.q?P.qty(x.q,x.u):'')))))),
     h('div',{class:'cfoot'},h('p',null,n?'Finish shopping with one click, or compare your ticks with the receipt.':'Finish shopping here when you are done.'),
-      n>0&&btn(moveWord(ticked),()=>move(ticked),'main',{'data-once':true,key:'mv'}),ReceiptUI.listBtn(!n),
+      n>0&&btn(moveWord(ticked),()=>move(ticked),'main',{'data-once':true,key:'mv'}),ReceiptUI.listBtn(!n),h('a',{class:'txt',href:'#receipt/history'},'Receipts'),
       n>0&&txt('Add prices and dates by hand',()=>Shopping.record(ticked.map(i=>i.id)),{'data-once':true,key:'rec'}))];
 }
 function one(i){
@@ -80,8 +80,8 @@ function one(i){
     h('div',{class:'cfoot row2'},btn('Change',()=>Shopping.itemSheet(i.id)),btn('Remove',()=>run({t:'shop.del',itemId:i.id},{say:i.name+' removed'}),'red'))];
 }
 window.Buying={
-  render({open,add,q,draft,share,often,emptyText}){
-    const days=daysOf(),today=App.today(),sun=KN.addDays(KN.monday(today),6);if(sel&&!open.some(i=>i.id===sel))sel=null;
+  render({open,add,q,draft,share,often,emptyText,clearList}){
+    const days=daysOf(),today=App.today(),sun=KN.addDays(KN.monday(today),6),all=Object.values(P.st().shop);if(sel&&!open.some(i=>i.id===sel))sel=null;
     const F=[['all','All',()=>true],['today','Needed today',i=>soonest(i,days)===today],['week','This week’s meals',i=>{const d=soonest(i,days);return d&&d<=sun}],['own','Added by you',own]],of=()=>F.find(f=>f[0]===filter)[2];
     const left=open.filter(i=>!i.checked).length,box=h('div',{class:'pane bpane','data-pane':'shopping'});main=box;low??=new Set(open.filter(i=>i.checked).map(i=>i.id));
     const draw=()=>{const show=open.filter(of()),by=new Map();for(const i of show){const d=P.deptOf(i);by.set(d,[...(by.get(d)||[]),i])}
@@ -89,7 +89,7 @@ window.Buying={
       box.replaceChildren(...[groups.length?h('div',{class:'bcols'},groups):h('div',{class:'nothing'},h('p',null,filter==='all'?emptyText:{today:'Nothing is needed for today.',week:'Nothing is missing for this week’s meals.',own:'You have not added anything yourself.'}[filter])),filter==='all'&&draft].filter(Boolean))};
     const chips=h('div',{class:'fchips',role:'group','aria-label':'Show'},F.map(([v,l,f])=>h('button',{type:'button',class:'fchip','aria-pressed':String(filter===v),key:'f-'+v,onclick:e=>{filter=v;for(const b of chips.children)b.setAttribute('aria-pressed',String(b===e.currentTarget));draw();App.paneTop('shopping')}},l,h('small',null,open.filter(i=>f(i)&&!i.checked).length))));
     draw();settle(open,draw);ctx=h('aside',{class:'panel ctx'},context());
-    return{title:'Shopping',stands:true,head:[h('h1',null,'Shopping')],actions:share,
+    return{title:'Shopping',stands:true,head:[h('h1',null,'Shopping')],actions:[...share,all.length&&txt(`Clear entire list (${all.length})`,clearList,{key:'clear-all'})].filter(Boolean),
       body:h('div',{class:'wcols'},h('div',{class:'side'},h('div',{class:'bbar'},h('p',{class:'bleft','aria-live':'polite'},h('b',null,left),left?' to buy':open.length?' left, all ticked':' to buy'),h('form',{class:'line',onsubmit:add},q,h('button',{type:'submit',class:'btn main'},'Add'))),chips,often,box),ctx)};
   },
   leave(){filter='all';sel=null;low=null;seen='';clearTimeout(timer);timer=0},buyOp,move,moveWord,daysOf,soonest,word,own,sums

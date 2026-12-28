@@ -91,6 +91,16 @@ test('an older version of the app that does not know the times of the fields los
   let [a,b]=pair(add(empty(),'Milk',1,'l'));a=add(a,'Milk',2,'l');[a,b]=meet(a,b);
   const l=line(b);b={...b,shop:{[l.id]:{...l,q:6,up:T+=1000}}};[a,b]=meet(a,b);same(a,b);assert.deepEqual(lines(a),['Milk 6l open']);
 });
+test('clearing the whole list syncs as tombstones and reapplying the operation is harmless',()=>{
+  let [a,b]=pair(add(add(empty(),'Milk',1,'l'),'Bread',2,'pc'));
+  const op={id:'clear-whole-list',t:'shop.clearAll'},before=Object.keys(a.shop).sort(),cleared=KN.apply(a,op,T+=1000);
+  assert.deepEqual(cleared.result.ids.sort(),before);
+  a=cleared.state;
+  assert.equal(KN.apply(a,op,T+=1000).state,a,'the same operation id is applied only once');
+  [a,b]=meet(a,b);[a,b]=meet(a,b);same(a,b);
+  assert.deepEqual(lines(a),[]);
+  assert.ok(before.every(id=>a.tomb[id]));
+});
 
 // many random days: three devices with clocks that are off, hearing of each other now and then and in any order
 const RUNS=+process.env.RUNS||300;

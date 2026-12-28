@@ -382,8 +382,10 @@ const num = (x, min, max) => (typeof x === 'number' && Number.isFinite(x) && x >
 function kn1Size(q, u) {
   if (none(q)) return null;
   num(q, 0.001, 1e6);
-  const c = KN.unit(str(u, 12));
+  const raw = none(u) ? '' : str(u, 12), c = KN.unit(raw);
+  if (!c) return { q: null, u: null, warning: raw ? `Unknown unit "${clean(raw)}"` : 'Unit not provided' };
   if (c === 'pc') return { q: r3(q), u: 'pc' };
+  if (c === 'pack') return { q: r3(q), u: 'pack' };
   const base = c && !['pack', 'portion'].includes(c) ? KN.toBase(null, q, c) : null;
   return base ? { q: r3(base.q), u: base.u } : bad();
 }
@@ -394,13 +396,14 @@ function parseKn1(json, today) {
   if (!isObj(data) || !['receipt', 'haul'].includes(data.kind) || !Array.isArray(data.items) || data.items.length > MAX_ITEMS) bad();
   const haul = data.kind === 'haul';
   const cents = x => (none(x) ? null : Math.round(num(x, 0, 100000) * 100));
-  const items = data.items.map(raw => {
+  const warnings = [], items = data.items.map(raw => {
     if (!isObj(raw)) bad();
     const name = clean(str(raw.name, 200)) || bad();
     const count = none(raw.count) ? 1 : num(raw.count, 1, 999);
     if (!Number.isInteger(count)) bad();
     const price = cents(raw.price);
-    const row = item(name, count, kn1Size(raw.q, raw.u) || sizeIn(name), haul ? null : price);
+    const size = kn1Size(raw.q, raw.u), row = item(name, count, size || sizeIn(name), haul ? null : price);
+    if (size?.warning) { row.unitWarning = size.warning; warnings.push(`${name}: ${size.warning}`); }
     // the thing on the shopping list that the reader took it for, and what one would call it
     return { ...row, ...(!none(raw.want) && { want: clean(str(raw.want, 200)) }), ...(!none(raw.plain) && { plain: clean(str(raw.plain, 200)) }) };
   });
@@ -413,7 +416,7 @@ function parseKn1(json, today) {
     kind: data.kind, store: store === null ? null : storeIn(store) || (/\d/.test(store) ? null : clean(store).slice(0, 40) || null),
     d: day, time, total, items,
     diff: total === null || items.some(x => x.cents === null) ? null : total - items.reduce((s, x) => s + x.cents, 0),
-    warnings: []
+    warnings
   };
 }
 

@@ -25,8 +25,8 @@ Views.shopping={
     // a meal plan that is not saved yet: to look at, not on the list
     const dr=HOST?.more.draft,draft=dr?.items?.length&&panel({title:`From your draft, ${dr.label}`,action:txt('Open the plan',()=>HOST.send({op:'open',arg:'meals'}),{key:'dr-open'})},
       h('p',{class:'note dnote'},`${dr.items.length} ${P.plural(dr.items.length,'ingredient')}, not on your list yet. They come here when you save the plan.`),dr.items.map(x=>h('div',{class:'row draftrow'},h('div',{class:'still'},h('span',{class:'rt'},h('b',null,x.name),x.need?.length?h('small',null,'For '+P.list(x.need)):null),x.q?P.qfig(x.q,x.u):null))));
-    if(!App.wide())return PhoneShopping.render({draft,emptyText:emptyText(dr)});
-    return Buying.render({open,q,add,draft,share:share(open),often:standards(open,true),emptyText:emptyText(dr)});
+    if(!App.wide())return PhoneShopping.render({draft,emptyText:emptyText(dr),clearList});
+    return Buying.render({open,q,add,draft,share:share(open),often:standards(open,true),emptyText:emptyText(dr),clearList});
   },
   // on the phone a change updates the rows where they are; nothing is built again
   update(){if(!App.wide()&&PhoneShopping.update())return;PhoneShopping.leave();App.redraw()},
@@ -35,6 +35,17 @@ Views.shopping={
   leave(){Buying.leave();PhoneShopping.leave()}};
 const share=open=>[open.some(i=>!i.checked)&&txt('Share list',()=>P.shareText('Shopping list',KN.shopText(P.st(),P.deptOf,Depts.order)),{key:'share'})].filter(Boolean);
 const emptyText=dr=>dr?.items?.length?'Nothing is on your list yet. What your draft needs stands below.':'The list is empty. Type something above, or open a recipe and put what is missing on the list.';
+function clearList(){
+  const all=Object.values(P.st().shop);
+  if(!all.length)return;
+  const open=all.filter(i=>!i.bought).length,bought=all.length-open,s=sheet({title:'Clear the shopping list?',sub:`${all.length} ${P.plural(all.length,'item')}`});
+  s.body(h('div',{class:'stack'},h('p',null,'This removes every item from the active shopping list, including items marked bought.'),
+    h('div',{class:'rows'},row({title:'Still to buy',fig:P.fig(open)}),row({title:'Bought already',fig:P.fig(bought)})),
+    h('p',{class:'note'},'Receipt history, pantry stock, and spending records will stay. You can Undo this clear.')));
+  s.foot(h('div',{class:'btns'},btn('Cancel',()=>s.close()),btn(`Clear ${all.length} ${P.plural(all.length,'item')}`,()=>{
+    if(run({t:'shop.clearAll'},{say:`${all.length} shopping ${P.plural(all.length,'item')} cleared`,sheet:s})){s.close();App.redraw()}
+  },'red',{'data-once':true})));
+}
 // What the receipts show is bought again and again: one tap puts it on the list, a second one takes it off.
 function standards(open,flat){
   const list=KN.standards(P.st()).slice(0,15);if(!list.length)return null;

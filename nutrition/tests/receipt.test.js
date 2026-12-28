@@ -152,12 +152,19 @@ test('broken or hostile KN1 is rejected or stays plain text', () => {
     assert.throws(() => Receipt.parse(text, { today }), code('bad_input'), text);
   }
   const rows = [{ name: 5 }, { name: 'a', count: -1 }, { name: 'a', count: 1.5 }, { name: 'a', price: -1 }, { name: 'a', price: '1' },
-    { name: 'a', q: 'NaN', u: 'g' }, { name: 'a', q: -3, u: 'g' }, { name: 'a', q: 1, u: '__proto__' }, { name: 'x'.repeat(500) }, null];
+    { name: 'a', q: 'NaN', u: 'g' }, { name: 'a', q: -3, u: 'g' }, { name: 'x'.repeat(500) }, null];
   for (const row of rows) assert.throws(() => kn1({ items: [row] }), code('bad_input'), JSON.stringify(row));
   assert.throws(() => kn1({ items: Array(201).fill({ name: 'a' }) }), code('bad_input'));
   assert.throws(() => Receipt.parse('KN1 {"kind":"receipt","total":1e999,"items":[]}', { today }), code('bad_input'));
   const r = Receipt.parse('KN1 {"kind":"receipt","__proto__":{"a":1},"d":"2099-01-01","store":"Weg 3","items":[{"name":"<img src=x onerror=1>","__proto__":{"food":false}},{"name":"Visa 4111 1111 1111 1111"}]}', { today });
   assert.deepEqual([r.items[0].name, r.items[1].name, r.d, r.store, {}.a], ['<img src=x onerror=1>', 'Visa', null, null, undefined]);
+});
+
+test('unknown reader units stay reviewable instead of rejecting the whole receipt', () => {
+  const r = kn1({ items: [{ name: 'Milch', count: 1, q: 1, u: 'carton', price: 1.29 }] });
+  assert.deepEqual([r.items[0].q, r.items[0].u, r.items[0].unitWarning], [null, null, 'Unknown unit "carton"']);
+  assert.match(r.warnings.join(), /Milch: Unknown unit "carton"/);
+  assert.equal(Receipt.parse('KN1 ' + JSON.stringify({ kind: 'receipt', items: [{ name: 'Milch', q: 1, u: 'pack', price: 1.29 }] }), { today }).items[0].u, 'pack');
 });
 
 test('food or not, and where it goes', () => {
@@ -286,4 +293,66 @@ test('a receipt after "Move to Pantry" joins the purchase made by hand: no secon
   assert.deepEqual([next.buys[buy.id].cents, next.buys[buy.id].store, next.buys[buy.id].rid], [129, 'Billa', 'r:x']);
   assert.equal(KN.hasReceipt(next, 'r:x'), true);
   assert.equal(Receipt.handBuys(next, [rows[0]], today)[0], null, 'a purchase with a receipt is not offered again');
+});
+
+test('receipt history distinguishes repeat visits and price-only edits preserve stock quantities', () => {
+  const b = { s: empty() }, bill = parse(['HOFER', 'MILCH 1L 1,29', 'SUMME 1,29', '24.12.2026 10:00']);
+  const addReceipt = (id, again = false) => step(b, 'receipt.add', {
+    rid: Receipt.rid(bill), kind: 'receipt', store: bill.store, d: bill.d, total: bill.total, time: bill.time, source: 'pdf',
+    ...(again && { again: true }), rows: rowsOf(b.s, bill)
+  });
+  const first = addReceipt('first'), firstBuy = b.s.buys[first.buys[0]];
+  const firstLot = b.s.lots[firstBuy.lotId];
+  assert.deepEqual([first.receiptId, firstBuy.source, firstBuy.receiptTotal, firstBuy.lotId != null], [Receipt.rid(bill), 'pdf', 129, true]);
+  assert.throws(() => addReceipt('duplicate'), code('repeat'));
+  const second = addReceipt('second', true);
+  assert.notEqual(second.receiptId, first.receiptId);
+
+  step(b, 'buy.edit', { buyId: firstBuy.id, cents: 99 });
+  assert.deepEqual([b.s.buys[firstBuy.id].q, b.s.buys[firstBuy.id].cents, KN.lotQty(b.s, firstLot.id)], [1000, 99, 1000]);
+});
+
+test('correcting receipt quantity changes only remaining attributed stock; reversal is durable and idempotent', () => {
+  const b = { s: empty() }, bill = parse(['HOFER', 'MILCH 1L 1,29', 'SUMME 1,29', '24.12.2026 10:00']);
+  const imported = step(b, 'receipt.add', {
+    rid: Receipt.rid(bill), kind: 'receipt', store: bill.store, d: bill.d, total: bill.total, rows: rowsOf(b.s, bill)
+  });
+  const buy = b.s.buys[imported.buys[0]], lot = b.s.lots[buy.lotId];
+  step(b, 'diary.add', { d: today, meal: 'lunch', lotId: lot.id, q: 200, u: 'ml' });
+  step(b, 'buy.correct', { buyId: buy.id, q: 900, u: 'ml', cents: 129 });
+  assert.equal(KN.lotQty(b.s, lot.id), 700);
+  const priorMoves = Object.keys(b.s.moves).length;
+  step(b, 'receipt.reverse', { receiptId: imported.receiptId });
+  assert.deepEqual([KN.lotQty(b.s, lot.id), b.s.buys[buy.id].reversed, KN.week(b.s, '2026-12-21').spentCents], [0, true, 0]);
+  const afterMoves = Object.keys(b.s.moves).length;
+  step(b, 'receipt.reverse', { receiptId: imported.receiptId });
+  assert.equal(Object.keys(b.s.moves).length, afterMoves, 'a second reversal makes no stock movement');
+  assert.ok(afterMoves > priorMoves);
+});
+
+test('receipt quantity correction updates the linked pantry lot and shopping-list remainder', () => {
+  const b = { s: empty() }, bill = parse(['HOFER', 'MILCH 1L 1,29', 'SUMME 1,29', '24.12.2026 10:00']);
+  const itemId = step(b, 'shop.add', { items: [{ name: 'Milch', q: 1500, u: 'ml' }] }).ids[0];
+  const imported = step(b, 'receipt.add', {
+    rid: Receipt.rid(bill), kind: 'receipt', store: bill.store, d: bill.d, rows: rowsOf(b.s, bill)
+  });
+  const buy = b.s.buys[imported.buys[0]];
+  assert.deepEqual([buy.itemId, b.s.shop[itemId].q], [itemId, 500]);
+  step(b, 'buy.correct', { buyId: buy.id, q: 500, u: 'ml', cents: 129 });
+  assert.deepEqual([KN.lotQty(b.s, buy.lotId), b.s.shop[itemId].q, b.s.shop[itemId].bought], [500, 1000, false]);
+});
+
+test('unknown prices are counted separately and spending-only removal keeps the purchase recoverable', () => {
+  const b = { s: empty() }, bill = { ...kn1({ total: 1.29, items: [{ name: 'Milch', q: 1, u: 'l' }] }), d: today };
+  const imported = step(b, 'receipt.add', {
+    rid: Receipt.rid(bill), kind: 'receipt', store: bill.store, d: bill.d, rows: rowsOf(b.s, bill)
+  });
+  const buy = b.s.buys[imported.buys[0]];
+  assert.deepEqual([KN.week(b.s, '2026-12-21').spentCents, KN.week(b.s, '2026-12-21').buysWithoutPrice], [0, 1]);
+  step(b, 'buy.del', { buyId: buy.id });
+  assert.deepEqual([b.s.buys[buy.id].excluded, KN.hasReceipt(b.s, Receipt.rid(bill)), KN.week(b.s, '2026-12-21').buysWithoutPrice], [true, true, 0]);
+  step(b, 'buy.restore', { buyId: buy.id });
+  assert.deepEqual([b.s.buys[buy.id].excluded, KN.week(b.s, '2026-12-21').buysWithoutPrice], [false, 1]);
+  step(b, 'receipt.reverse', { receiptId: imported.receiptId });
+  assert.throws(() => step(b, 'buy.restore', { buyId: buy.id }), code('bad_input'));
 });
