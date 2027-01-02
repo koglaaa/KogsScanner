@@ -50,7 +50,7 @@ function hand(){
   const {more}=HOST;if(!more.days||more.wait)return;
   if(Object.keys(more.days).length)for(const x of Object.values(st().plan).sort((a,b)=>(a.kind==='left')-(b.kind==='left')))if(x.want)once('plan'+x.id+x.up,async()=>{
     const {want,at,up,id,...row}=x;
-    try{await HOST.ask('plan',row)}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id});hear()}
+    try{await HOST.ask('plan',{...row,up})}catch(e){if(e.code!=='refused')throw e;App.toast(e.say||'Meal planning did not take this change over.');quiet({t:'plan.drop',planId:id});hear()}
   });
   const w=more.water;if(!w)return;
   for(const x of w.list)if(st().tomb[x.id]&&!st().water[x.id])once('drop'+x.id,()=>HOST.ask('water',{drop:x.id}));

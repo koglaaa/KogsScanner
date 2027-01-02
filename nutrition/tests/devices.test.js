@@ -131,3 +131,46 @@ test(`${RUNS} random stories end the same on three devices`,()=>{
     for(const l of Object.keys(dev[0].lots))assert.ok(KN.lotQty(dev[0],l)>=0,'no stock below zero, run '+run);
   }
 });
+
+// ---- receipts on two devices (MOR-0102) ----
+const salmon=()=>{let s=add(empty(),'Salmon',300,'g');return pair(s)};
+const bill=(s,x={},row={})=>go(s,'receipt.add',{rid:'r:77',receiptId:'r:77',kind:'receipt',store:'Billa',d:D,total:899,time:'12:00',rows:[{name:'Salmon',printed:'SALMON 300G',cents:899,count:1,q:300,u:'g',stock:true,loc:'fridge',...row}],...x});
+const qty=s=>Object.keys(s.lots).reduce((n,id)=>n+KN.lotQty(s,id),0),spent=s=>Object.values(s.buys).filter(b=>!b.reversed&&!b.excluded).reduce((n,b)=>n+(b.cents||0),0);
+const calm=(a,b)=>{same(a,b);const [x,y]=meet(a,b);assert.equal(text(x),text(a),'nothing more to say');assert.equal(text(y),text(b))};
+
+test('an empty field and a missing one do not keep two devices apart: the receipt after the purchase',()=>{
+  let [a,b]=salmon();a=buy(a,300,'g');[a,b]=meet(a,b);calm(a,b);
+  a=bill(a,{},{buyId:Object.keys(a.buys)[0]});
+  assert.equal(Object.values(a.buys)[0].unitWarning,null,'the case: a field that is empty on one side and not there on the other');
+  [a,b]=meet(a,b);calm(a,b);
+  for(const s of [a,b])assert.deepEqual([Object.keys(s.buys).length,spent(s),qty(s)],[1,899,300]);
+});
+test('one receipt entered on both devices, and once more, is one purchase',()=>{
+  let [a,b]=salmon();a=bill(a);b=bill(b);[a,b]=meet(a,b);calm(a,b);
+  for(const s of [a,b]){assert.deepEqual([Object.keys(s.buys).length,spent(s),qty(s)],[1,899,300]);assert.throws(()=>bill(s),e=>e.code==='repeat')}
+});
+test('a receipt taken back on both devices while apart: stock and spending go once, the list is open again, the history stays',()=>{
+  let [a,b]=salmon();const id=line(a).id;a=bill(a,{},{itemId:id});[a,b]=meet(a,b);assert.equal(line(b).bought,true);
+  a=go(a,'receipt.reverse',{receiptId:'r:77'});b=go(b,'receipt.reverse',{receiptId:'r:77'});[a,b]=meet(a,b);calm(a,b);
+  for(const s of [a,b]){assert.deepEqual([qty(s),spent(s),Object.keys(s.buys).length,line(s).bought],[0,0,1,false]);assert.ok(Object.keys(s.lots).every(l=>KN.lotQty(s,l)>=0))}
+  a=go(a,'receipt.reverse',{receiptId:'r:77'});[a,b]=meet(a,b);calm(a,b);assert.equal(qty(a),0,'a third time changes nothing');
+});
+test('a receipt corrected here and taken back there, and one that was eaten from: never less than nothing, and the same on both',()=>{
+  let [a,b]=salmon();a=bill(a);[a,b]=meet(a,b);const buyId=Object.keys(a.buys)[0],lotId=a.buys[buyId].lotId;
+  a=go(a,'buy.correct',{buyId,q:500,u:'g',cents:1299});b=go(b,'receipt.reverse',{receiptId:'r:77'});[a,b]=meet(a,b);calm(a,b);
+  assert.equal(spent(a),0);assert.equal(KN.lotQty(a,lotId),0,'nothing of a receipt that was taken back stays in the pantry');
+  let [c,d]=salmon();c=bill(c);[c,d]=meet(c,d);const lot=Object.values(c.buys)[0].lotId;
+  c=go(c,'receipt.reverse',{receiptId:'r:77'});d=go(d,'diary.add',{d:D,meal:'lunch',lotId:lot,q:100,u:'g'});[c,d]=meet(c,d);calm(c,d);
+  assert.equal(KN.lotQty(c,lot),0);assert.equal(Object.keys(c.diary).length,1,'what was eaten stays in the diary');
+});
+test('a planned line: taking back a receipt opens what it covered, the plan sent again asks for that amount once',()=>{
+  const plan=(s,q)=>go(s,'shop.plan',{plan:'W',items:q?[{name:'Salmon',key:'salmon',q,u:'g',need:['Rice bowl']}]:[]}),open=s=>Object.values(s.shop).filter(i=>!i.bought).map(i=>[i.q,i.plan?.q]);
+  for(const [q,stock,left] of [[300,true,0],[200,true,100],[300,false,300],[200,false,300]]){
+    let s=plan(empty(),300);s=bill(s,{},{itemId:line(s).id,q,stock});s=plan(s,left);
+    assert.deepEqual(open(s),q===300?[]:[[100,100]],`bought ${q}, ${stock?'':'not '}kept`);
+    s=go(s,'receipt.reverse',{receiptId:'r:77'});assert.deepEqual(open(s),[[300,300]]);
+    const before=text(s);s=plan(s,300);assert.equal(text(s),before);
+  }
+  // 200 g more than planned stay the person's own
+  let s=plan(empty(),300);s=go(s,'shop.edit',{itemId:line(s).id,q:500,u:'g'});s=bill(s,{},{itemId:line(s).id,q:400});s=go(s,'receipt.reverse',{receiptId:'r:77'});s=plan(s,300);assert.deepEqual(open(s),[[500,300]]);
+});

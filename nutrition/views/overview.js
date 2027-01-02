@@ -123,14 +123,16 @@ function prepare(d){
 // ---- what the meals of the day still need ----
 function shopping(d){
   if(d<App.today())return null;
-  const cook=Diary.planOf(d).filter(x=>x.kind==='cook'&&!x.done&&!x.ok&&Diary.recipeOf(x)).map(x=>({r:Diary.recipeOf(x),n:x.portions||Diary.recipeOf(x).serves,x}));
-  const {list,todo}=P.lack(P.together(cook),1),names=cook.map(c=>c.r.name),n=list.length,on=n-todo.length,today=d===App.today();
-  const head=!cook.length?'Nothing to buy':!n?'Everything is available':`${n} ${P.plural(n,'ingredient')} missing`;
-  const sub=!cook.length?today?'no meal left to cook':'no meal to cook':!n?'for '+P.list(names):!todo.length?`${n===1?'':n===2?'both ':'all '}on your list`:on?`${on} on your list`:'not on your list yet';
+  const {cook,blind,list,todo}=Diary.needFor([d]),names=cook.map(c=>c.r.name),today=d===App.today();
+  // a planned dish whose recipe is not here: what Morrow put on the list for it still counts, and its absence never reads as "nothing to buy"
+  const listed=Object.values(P.st().shop).filter(i=>!i.bought&&i.need.some(n=>blind.includes(n))&&!list.some(m=>KN.normName(m.ing.n)===KN.normName(i.name)));
+  const n=list.length+listed.length,on=n-todo.length,all=[...names,...blind];
+  const head=n?`${n} ${P.plural(n,'ingredient')} missing`:blind.length?'Ingredients not checked':cook.length?'Everything is available':'Nothing to buy';
+  const sub=!all.length?today?'no meal left to cook':'no meal to cook':!n?(blind.length?'no recipe for '+P.list(blind):'for '+P.list(names)):!todo.length?`${n===1?'':n===2?'both ':'all '}on your list`:on?`${on} on your list`:'not on your list yet';
   const act=todo.length?btn(on?`Add the other ${todo.length}`:'Add to Shopping',()=>run({t:'shop.add',items:P.lackItems(todo,names)},{say:`${todo.length} on the shopping list`}),'small main',{key:'s-add'}):h('a',{class:'txt',href:'#shopping',key:'s-open'},'Open Shopping');
   return h('section',{class:'panel shopt'},h('div',{class:'phead'},h('h2',null,today?'Shopping for today':'Shopping for this day'),act),
-    h('p',{class:'sline '+(n?'':'ok')},icon(n?'shopping':'check'),h('span',null,h('b',null,head),h('small',null,sub))),
-    n>0&&h('div',{class:'lrows'},list.slice(0,3).map(m=>h('div',{class:'lrow'},h('b',null,m.ing.n),h('span',null,m.basket?'In the basket':m.on.length?'':'Not on your list'),h('em',null,m.short?P.qty(m.short.q,m.short.u):''))),n>3&&h('a',{class:'lmore',href:'#shopping',key:'s-more'},`${n-3} more`)));
+    h('p',{class:'sline '+(n||blind.length?'':'ok')},icon(n||blind.length?'shopping':'check'),h('span',null,h('b',null,head),h('small',null,sub))),
+    n>0&&h('div',{class:'lrows'},list.slice(0,3).map(m=>h('div',{class:'lrow'},h('b',null,m.ing.n),h('span',null,m.basket?'In the basket':m.on.length?'':'Not on your list'),h('em',null,m.short?P.qty(m.short.q,m.short.u):''))),listed.slice(0,Math.max(0,3-list.length)).map(i=>h('div',{class:'lrow'},h('b',null,i.name),h('span',null,i.checked?'In the basket':''),h('em',null,i.q?P.qty(i.q,i.u):''))),n>3&&h('a',{class:'lmore',href:'#shopping',key:'s-more'},`${n-3} more`)));
 }
 
 // ---- what should be used soon, with a recipe that takes it ----

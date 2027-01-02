@@ -16,14 +16,14 @@ const amountOf=i=>i.q?P.qty(i.q,i.u):'';
 
 // everything the rows and counts need, worked out once for a change
 function model(){
-  const all=items(),open=all.filter(i=>!i.bought),today=App.today(),next=KN.addDays(today,1),days=Buying.daysOf(),stock=KN.stock(P.st(),today);
+  const all=items(),every=all.filter(i=>!i.bought),open=Buying.shown(every),today=App.today(),next=KN.addDays(today,1),days=Buying.daysOf(),stock=KN.stock(P.st(),today);
   const when=new Map(open.map(i=>[i.id,Buying.soonest(i,days)]));
   // what is typed by hand may already be at home; amounts from the meal plan have taken that into account
   const home=new Map();for(const i of open.filter(Buying.own)){
     const l=stock.filter(s=>s.state!=='blocked'&&(i.foodId&&s.lot.foodId?s.lot.foodId===i.foodId:KN.normName(s.lot.name)===KN.normName(i.name)));
     if(l.length)home.set(i.id,l.every(s=>s.lot.unit===l[0].lot.unit)?P.lotQty(Math.round(l.reduce((a,s)=>a+s.q,0)*100)/100,l[0].lot)+' at home':'Some at home')}
   const F={all:()=>true,today:i=>when.get(i.id)===today,meals:i=>!Buying.own(i),own:Buying.own};
-  return{all,open,got:all.filter(i=>i.bought),ticked:open.filter(i=>i.checked),left:open.filter(i=>!i.checked).length,when,home,today,next,F};
+  return{all,open,hidden:every.length>open.length,got:all.filter(i=>i.bought),ticked:open.filter(i=>i.checked),left:open.filter(i=>!i.checked).length,when,home,today,next,F};
 }
 
 // ---- a list that keeps its rows ----
@@ -33,11 +33,11 @@ function makeRow(i,m){
   const d=m.when.get(i.id),word=d===m.today?'Today':d===m.next?'Tomorrow':'',have=m.home.get(i.id);
   const c=h('input',{type:'checkbox','aria-label':i.name+' is in the basket',key:'t-'+i.id,onchange:()=>{if(!run({t:'shop.check',itemId:i.id,checked:c.checked},{}))c.checked=!c.checked}});
   const el=h('div',{class:'ps-row','data-id':i.id},h('label',{class:'ps-tick'},c),
-    h('button',{type:'button',class:'ps-name',key:'s-'+i.id,onclick:()=>detail(i.id)},h('span',{class:'ps-n'},h('b',null,i.name),have&&h('small',null,have)),
+    h('button',{type:'button',class:'ps-name',key:'s-'+i.id,onclick:()=>detail(i.id)},h('span',{class:'ps-n'},h('b',null,i.name),(have||i.note)&&h('small',null,[i.note,have].filter(Boolean).join(' · '))),
       h('span',{class:'ps-fig'},h('b',null,amountOf(i)),word&&h('small',{class:word==='Today'?'now':null},word))));
   return{el,c};
 }
-const sigOf=(i,m)=>[i.name,i.q,i.u,m.when.get(i.id),m.today,m.home.get(i.id)].join('|');
+const sigOf=(i,m)=>[i.name,i.q,i.u,i.note,m.when.get(i.id),m.today,m.home.get(i.id)].join('|');
 function sync(L,show,m){
   const by=new Map();for(const i of show){const d=P.deptOf(i)||'Other';(by.get(d)||by.set(d,[]).get(d)).push(i)}
   const closed=L.big?mode().closed:null,secs=[],ids=new Set(show.map(i=>i.id));
@@ -87,8 +87,8 @@ function paint(){
     page.count.textContent=words(m);
     for(const [v] of FILTERS){const b=page.filters[v];b.setAttribute('aria-pressed',String(v===filter));b.lastChild.textContent=m.open.filter(i=>m.F[v](i)&&!i.checked).length||''}
     const show=m.open.filter(m.F[filter]);sync(page.list,show,m);
-    page.empty.hidden=show.length>0;page.empty.firstChild.textContent=m.open.length?NONE[filter]||'':page.emptyText;
-    page.bar.hidden=page.room.hidden=!m.ticked.length;page.bar.firstChild.textContent=`${m.ticked.length} in basket`;
+    page.empty.hidden=show.length>0;page.empty.firstChild.textContent=m.open.length?NONE[filter]||'':m.hidden?Buying.nothing():page.emptyText;
+    page.foot.hidden=page.room.hidden=!m.ticked.length;page.bar.firstChild.textContent=`${m.ticked.length} in basket`;
     page.share.disabled=!m.left;
     extras(m);
   }
@@ -98,11 +98,11 @@ function paint(){
 // ---- after the list: what was bought, what is often bought, receipts ----
 function extras(m){
   const w=KN.week(P.st(),KN.monday(App.today())),budget=P.num(P.prof().budget),money=`${P.eur(w.spentCents)}${budget?' of '+P.eur(budget*100):''} spent this week`;
-  const sig=JSON.stringify([m.all.map(i=>i.id+i.name+i.q),Object.keys(P.st().buys).length,money]);
+  const sig=JSON.stringify([m.all.map(i=>i.id+i.name+i.q),Object.values(P.st().buys).map(b=>b.id+(b.lotId||'')+(b.reversed?'r':'')),money]);
   if(sig===page.sig)return;page.sig=sig;
   const often=Shopping.standards(m.open);
   const bought=m.got.length>0&&h('details',{class:'panel ps-bought',open:showBought,ontoggle:e=>showBought=e.target.open},h('summary',{key:'bought'},`Bought already (${m.got.length})`),
-    h('div',{class:'rows'},m.got.map(i=>row({title:i.name,sub:amountOf(i)||null,done:true}))),h('div',{class:'pbody'},btn('Clear bought items',()=>run({t:'shop.clear'},{say:'Cleared'}),'small',{key:'clear'})));
+    Buying.boughtList(Buying.bought()),h('div',{class:'pbody'},btn('Clear bought items',()=>run({t:'shop.clear'},{say:'Cleared'}),'small',{key:'clear'})));
   const clear=m.all.length&&panel({title:'Shopping list'},h('div',{class:'pbody stack'},h('p',{class:'soft'},`${m.all.length} ${P.plural(m.all.length,'item')} on the list`),
     btn('Clear entire list',page.clearList,'red',{key:'clear-all'})));
   page.extras.replaceChildren(...[page.draft,bought,often,clear,panel(null,row({title:'Receipts and spending',sub:money,lead:icon('receipt'),href:'#receipt',key:'receipt'}))].filter(Boolean));
@@ -181,7 +181,7 @@ function detail(id){
 
 // ---- finish shopping: what was really bought, then all of it into the pantry ----
 function finish(){
-  const vals=new Map(),ticked=()=>items().filter(i=>i.checked&&!i.bought),ids=()=>ticked().map(i=>i.id).join();
+  const vals=new Map(),ticked=()=>Buying.shown(items()).filter(i=>i.checked),ids=()=>ticked().map(i=>i.id).join();
   let shown='',off=null;
   const s=sheet({title:'Finish shopping',tall:true,onclose:()=>off?.()});
   const unit=u=>({pc:'pcs',pack:'pack',portion:'portions'})[u]||u;
@@ -245,12 +245,12 @@ window.PhoneShopping={
     const tabs=h('div',{class:'ps-tabs',role:'group','aria-label':'Show'},Object.values(filters)),f=quick();
     const stick=h('div',{class:'ps-stick'},f.form,h('div',{class:'ps-under'},tabs,f.chips));
     const L=list(false),empty=h('div',{class:'panel ps-empty',hidden:true},h('p',{class:'soft'}));
-    const bar=h('button',{type:'button',class:'ps-bar',key:'finish',hidden:true,onclick:finish},h('span'),h('b',null,'Finish shopping'));
+    const bar=h('button',{type:'button',class:'ps-bar',key:'finish',onclick:finish},h('span'),h('b',null,'Finish shopping')),foot=h('div',{class:'ps-foot',hidden:true},bar);
     const room=h('div',{class:'ps-room',hidden:true}),more=h('div',{class:'stack'});
-    page={count,share,filters,tabs,stick,list:L,empty,emptyText,bar,room,extras:more,draft,clearList,sig:null};
+    page={count,share,filters,tabs,stick,list:L,empty,emptyText,bar,foot,room,extras:more,draft,clearList,sig:null};
     paint();if(typed)f.offer();
     if(mode().on&&!over){openMode();paint()}else if(over)paint();
-    return{title:'Shopping',head:hd,actions:[share,tool(FULL,'Shopping mode: large list, screen stays on',enterMode,'mode')],body:[count,stick,L.el,empty,more,room,bar]};
+    return{title:'Shopping',head:hd,actions:[share,tool(FULL,'Shopping mode: large list, screen stays on',enterMode,'mode')],body:[count,Buying.bar(),stick,L.el,empty,more,room,foot]};
   },
   // true when the page on screen could be brought up to date
   update(){if(!page?.list.el.isConnected)return false;paint();return true},

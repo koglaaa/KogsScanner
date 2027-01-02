@@ -72,7 +72,7 @@ function create(o){
       if(out.size||had!==out.size)keep();
     }
     // a stock and its changes may come in several pieces: it is put right once nothing more arrives
-    if(got.some(([k])=>/^(moves|lots|diary|tomb)\|/.test(k))){clearTimeout(calm);calm=setTimeout(mend,CALM)}
+    if(got.some(([k])=>/^(moves|lots|diary|tomb|buys)\|/.test(k))){clearTimeout(calm);calm=setTimeout(mend,CALM)}
     // kept only after everything was taken in; the overlap is for writes that the server finished out of order
     if(top>cursor){cursor=top;o.cursor.save(cursor)}
   }

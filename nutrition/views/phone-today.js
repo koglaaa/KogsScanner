@@ -327,9 +327,9 @@ function waterSheet(d){
 // a day to come has no water: what has to be ready for it stands there, in the same place and size
 function prepare(d){
   const list=Diary.planOf(d),cook=list.filter(toCook),min=cook.reduce((a,x)=>a+(recipeOf(x).total||0),0),prep=Plan.prep(),session=prep?.d===d?prep:null;
-  const names=cook.map(x=>recipeOf(x).name),need=P.lack(P.together(cook.map(x=>({r:recipeOf(x),n:portionsOf(x,recipeOf(x))}))),1);
-  const head=cook.length?`${cook.length} ${P.plural(cook.length,'meal')} to cook${min?', '+minutes(min):''}`:list.some(x=>x.kind==='left')?'Only leftovers to heat up':'Nothing to cook';
-  const sub=session?`Cooking ahead ${session.from} to ${session.to}`:need.list.length?`${need.list.length} ${P.plural(need.list.length,'ingredient')} missing`:cook.length?'Everything is at home':list.length?'No preparation needed':'Nothing is planned yet';
+  const need=Diary.needFor([d]),names=need.cook.map(c=>c.r.name);
+  const head=cook.length?`${cook.length} ${P.plural(cook.length,'meal')} to cook${min?', '+minutes(min):''}`:need.blind.length?`${need.blind.length} ${P.plural(need.blind.length,'meal')} to cook`:list.some(x=>x.kind==='left')?'Only leftovers to heat up':'Nothing to cook';
+  const sub=session?`Cooking ahead ${session.from} to ${session.to}`:need.list.length?`${need.list.length} ${P.plural(need.list.length,'ingredient')} missing`:need.blind.length?'Ingredients not checked, no recipe for '+P.list(need.blind):cook.length?'Everything is at home':list.length?'No preparation needed':'Nothing is planned yet';
   const act=need.todo.length?btn(`Add ${need.todo.length} to Shopping`,()=>run({t:'shop.add',items:P.lackItems(need.todo,names)},{say:`${need.todo.length} on the shopping list`}),'small',{key:'pt-prepadd','data-once':true})
     :need.list.length?h('a',{class:'btn small',href:'#shopping',key:'pt-prepadd'},'Open Shopping'):h('a',{class:'btn small',href:'#today/week',key:'pt-prepadd'},'Week plan');
   return h('section',{class:'pt-card pt-prep','aria-label':'To prepare'},h('div',{class:'pt-chead'},h('h2',null,'To prepare'),h('p',null,head)),

@@ -41,15 +41,20 @@
 .ps-empty{padding:var(--pad)}
 #main>.ps-empty{margin-bottom:10px}
 #main>.stack{margin-top:14px}
+.ps-bought .blist{list-style:none;margin:0;padding:0}.ps-bought .blist li{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 var(--pad);border-top:1px solid var(--line)}.ps-bought .blist b{flex:1;font-weight:500}.ps-bought .blist span{white-space:nowrap}.ps-bought .blist .ico{flex:none;width:16px;height:16px}.ps-bought .blist li .txt{min-height:44px}.ps-bought .addall{padding:8px var(--pad) 0}
 .ps-bought summary{display:flex;align-items:center;min-height:52px;padding:0 var(--pad);font-weight:600;cursor:pointer}
 
-/* above the nav and clear of the raised Scan button; the room below the list keeps the last row free of it */
-.ps-bar{position:fixed;z-index:19;left:var(--gap);right:var(--gap);max-width:612px;margin-inline:auto;bottom:calc(var(--nav) + var(--sab) + 28px);min-height:52px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 16px;border:0;border-radius:26px;background:var(--green);color:var(--on-green);box-shadow:0 6px 18px #17263340;font-weight:600}
+/* a foot of its own above the nav: opaque over the whole width, so that the list ends where it begins and no row shows or
+   can be tapped through it. --scanup: how far the raised Scan button stands above the nav */
+.ps-foot{position:fixed;z-index:19;left:0;right:0;bottom:0;padding:8px var(--gap) calc(var(--nav) + var(--sab) + var(--scanup) + 8px);background:var(--ground);border-top:1px solid var(--line)}
+.ps-bar{width:100%;max-width:612px;margin-inline:auto;min-height:48px;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 16px;border:0;border-radius:24px;background:var(--green);color:var(--on-green);font-weight:600}
 .ps-bar span::after{content:" ·"}
-.ps-room{height:56px}
-.kbup .ps-bar{display:none}
-body:has(.ps-bar:not([hidden])) div#toast{bottom:calc(var(--nav) + var(--sab) + 88px)}
-body.sheeton:has(.ps-bar:not([hidden])) div#toast{bottom:calc(84px + var(--sab) + var(--kb))}
+.ps-room{height:72px}
+/* what gets the focus or is scrolled to stays clear of the foot and of the field at the top */
+html:has(.ps-foot:not([hidden])){scroll-padding:120px 0 calc(var(--nav) + var(--sab) + 96px)}
+.kbup .ps-foot{display:none}
+body:has(.ps-foot:not([hidden])) div#toast{bottom:calc(var(--nav) + var(--sab) + 88px)}
+body.sheeton:has(.ps-foot:not([hidden])) div#toast{bottom:calc(84px + var(--sab) + var(--kb))}
 
 .ps-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .ps-facts div{background:var(--fill);border-radius:var(--rc);padding:8px 12px}

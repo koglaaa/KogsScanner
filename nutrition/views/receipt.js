@@ -108,7 +108,7 @@ function listBtn(main){
   return h('label',{class:cls+(on?' off':'')},icon('camera'),h('span',{'aria-live':'polite'},on?'Reading the receipt…':'Photo of the receipt'),file);
 }
 // ---- the receipt beside the ticks: what agrees needs no word, only the differences are asked ----
-const ticked=()=>Object.values(P.st().shop).filter(i=>i.checked&&!i.bought);
+const ticked=()=>Buying.shown(Object.values(P.st().shop)).filter(i=>i.checked);
 const skip=new Set(); // ticked, not on the receipt, and it shall not move
 function sides(){
   const shop=P.st().shop,on=r=>shop[r.itemId]&&!shop[r.itemId].bought?shop[r.itemId]:null,ids=new Set(cur.rows.map(r=>r.itemId));
@@ -226,12 +226,43 @@ function priceCheck(){
   const c=h('input',{type:'checkbox',checked:!!cur.acceptDifference,onchange:()=>{cur.acceptDifference=c.checked;App.redraw()}});
   return h('label',{class:'checkline'},c,h('span',null,'I checked the lines; save despite a missing price or unit, or a total that does not match.'));
 }
+// ---- the original, shown in a sheet: inside Morrow the app is in a frame that may open no tab, and a browser opens no data: address ----
+const bytesOf=async x=>x instanceof Blob?new Uint8Array(await x.arrayBuffer()):Uint8Array.from(atob(x.slice(x.indexOf(',')+1)),c=>c.charCodeAt(0));
+async function pagesOf(source){
+  const m=await pdfjs(),task=m.getDocument({data:await bytesOf(source),useWorkerFetch:false,verbosity:0}),out=[];
+  try{
+    const doc=await task.promise;
+    for(let i=1;i<=Math.min(doc.numPages,20);i++){
+      const page=await doc.getPage(i),view=page.getViewport({scale:Math.min(3,1400/page.getViewport({scale:1}).width)}),c=h('canvas',{class:'rcp-page',width:Math.ceil(view.width),height:Math.ceil(view.height),role:'img','aria-label':`Page ${i} of ${doc.numPages}`});
+      await page.render({canvasContext:c.getContext('2d'),viewport:view}).promise;out.push(c);
+    }
+    return out;
+  }finally{task.destroy().catch(()=>{})}
+}
+// get: the file or the kept data: address; nothing means that this device does not have it
+function showOriginal(name,get){
+  const s=sheet({title:'Original receipt',sub:name,tall:true});let turn=0;
+  const say=(text,again)=>s.body(h('div',{class:'stack'},h('p',{class:again?'note':'soft',role:again?'alert':'status'},text),again&&btn('Try again',open)));
+  async function open(){
+    const mine=++turn,late=()=>!s.open||mine!==turn;
+    say('Opening…');
+    try{
+      const x=await get();if(late())return;
+      if(!x)return say('The original is not available on this device.',true);
+      const pdf=x instanceof Blob?x.type==='application/pdf':x.startsWith('data:application/pdf');let shown;
+      if(pdf)shown=await pagesOf(x);
+      else{const url=x instanceof Blob?URL.createObjectURL(x):x,img=h('img',{class:'rcp-page',src:url,alt:`Original receipt ${name}`});try{await img.decode()}finally{if(x instanceof Blob)URL.revokeObjectURL(url)}shown=[img]}
+      if(!late())s.body(h('div',{class:'stack'},shown));
+    }catch(e){console.warn('original',e);if(!late())say('The original could not be opened. Check the connection and try again.',true)}
+  }
+  open();
+}
 function originalFiles(){
   if(!cur.files?.length)return null;
   return panel({title:'Original receipt'},h('div',{class:'pbody stack'},cur.files.map((file,i)=>{
     const url=cur.previewUrls?.[i];
     return h('div',{class:'stack'},file.type.startsWith('image/')&&h('img',{class:'rcp-original',src:url,alt:`Original receipt photo ${i+1}`}),
-      h('a',{href:url,target:'_blank',rel:'noreferrer'},`Open original ${file.name||`file ${i+1}`}`));
+      btn(`Open original ${file.name||`file ${i+1}`}`,()=>showOriginal(file.name||`file ${i+1}`,async()=>file),'rcp-open',{key:'original-'+i}));
   })));
 }
 function itemRow(r){
@@ -459,22 +490,20 @@ const historyGroups=()=> {
     .sort((a,b)=>b.date.localeCompare(a.date)||b.first.at-a.first.at);
 };
 const mediaFor=g=>Photos.list('receipt',m=>m.ref===g.id||m.id==='receipt:'+g.id||m.id==='receipt:'+g.first.rid);
-function originalButton(m){
-  return btn('Open original',async()=>{
-    try{
-      const data=await Photos.full(m.id);
-      if(!data)return toast('The original is not available on this device.');
-      const a=document.createElement('a');a.href=data;a.target='_blank';a.rel='noopener';a.click();
-    }catch{toast('The original could not be opened.')}
-  });
+function originalButton(m,i,all){
+  const name=all.length>1?`${i+1} of ${all.length}`:'';
+  return btn('Open original'+(name&&' '+name),()=>showOriginal(name||P.dshort(m.d),()=>Photos.full(m.id)),'rcp-open',{key:'original-'+m.id});
 }
+const retrying=new Set();
 async function retryAttachment(id){
   const files=attachmentRetries.get(id);
   if(!files?.length)return toast('The original file is not retained. This is a text import with no image.');
-  const g=historyGroups().find(x=>x.id===id);if(!g)return;
-  const result=await keepFiles(files,id,g.store,g.date);
+  const g=historyGroups().find(x=>x.id===id);if(!g||retrying.has(id))return;
+  retrying.add(id);App.redraw();
+  const result=await keepFiles(files,id,g.store,g.date);retrying.delete(id);
   if(result.saved){attachmentRetries.delete(id);run({t:'receipt.attachment',receiptId:id,status:'saved'},{undo:false});toast('Attachment saved.')}
   else{run({t:'receipt.attachment',receiptId:id,status:'failed'},{undo:false});toast('Purchase saved · attachment failed.')}
+  App.redraw();
 }
 function reverseSheet(g){
   const effects=g.rows.map(b=>({buy:b,lot:b.lotId&&P.st().lots[b.lotId]})).filter(x=>x.lot);
@@ -529,7 +558,7 @@ function historyDetail(id){
     body:h('div',{class:'stack'},h('div',{class:'panel pbody stack'},
       row({title:'Date',fig:P.dshort(g.date)}),row({title:'Paid total',fig:g.total===null?h('span',{class:'fig soft'},'Unknown'):P.fig(P.eur(g.total))}),
       row({title:'Source',fig:h('span',{class:'soft'},g.first.source||'Earlier import')}),row({title:'Attachment',fig:h('span',{class:'soft'},status)}),
-      media.map(originalButton),g.attachment==='failed'&&btn('Retry attachment',()=>retryAttachment(g.id),'',{disabled:!retry}),
+      media.map(originalButton),g.attachment==='failed'&&btn(retrying.has(g.id)?'Saving the attachment…':'Retry attachment',()=>retryAttachment(g.id),'',{disabled:!retry||retrying.has(g.id),key:'retry-attachment'}),
       g.missing>0&&btn(`${g.missing} prices missing · correct first line`,()=>correctionSheet(g.rows.find(b=>b.cents===null&&!b.excluded&&!b.reversed)))),
       h('section',{class:'panel'},h('h2',{class:'phead'},'Receipt lines'),h('div',{class:'rows'},g.rows.map(b=>row({
         title:b.name,sub:b.q?P.qty(b.q,b.u):null,

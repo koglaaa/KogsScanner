@@ -12,7 +12,7 @@ async function world({shots,args=[]}={}){
     r.writeHead(200,{'content-type':MIME[path.extname(f).slice(1)]||'application/octet-stream'});fs.createReadStream(f).pipe(r)});
   await new Promise(ok=>files.listen(0,'localhost',ok));
   const url=`http://localhost:${files.address().port}/nutrition/`,live=await start(),script=google();
-  const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream',...args]}),open=[];
+  const browser=await chromium.launch({...(process.env.MORROW_BROWSER ? {channel:process.env.MORROW_BROWSER} : {executablePath:'/usr/bin/google-chrome'}),args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream',...args]}),open=[];
   const w={url,live,script,browser,googleDown:false,
     async device(name,{width=393,height=852,example=false,sync=true,sheet=true,profile={setup:'skip'},hash='#today',dark=false,sw=false}={}){
       const phone=width<700,ctx=await browser.newContext({viewport:{width,height},isMobile:phone,hasTouch:phone,deviceScaleFactor:phone?2:1,bypassCSP:true,serviceWorkers:sw?'allow':'block',reducedMotion:'reduce',colorScheme:dark?'dark':'light',permissions:['camera','clipboard-read','clipboard-write'],timezoneId:'Europe/Vienna',acceptDownloads:true});

@@ -23,11 +23,11 @@ function dayCard(d){
 function summary(days){
   const T=PhoneToday,list=days.filter(d=>d>=App.today()).flatMap(d=>Diary.planOf(d).filter(T.toCook));
   if(!list.length)return null;
-  const need=P.lack(P.together(list.map(x=>({r:T.recipeOf(x),n:T.portionsOf(x,T.recipeOf(x))}))),1);
+  const need=Diary.needFor(days.filter(d=>d>=App.today()));
   const min=list.reduce((a,x)=>a+(T.recipeOf(x).total||0),0),names=[...new Set(list.map(x=>T.recipeOf(x).name))],n=need.list.length;
   return h('section',{class:'panel pw-sum'},
     row({title:`${list.length} ${P.plural(list.length,'meal')} to cook`,sub:[min&&T.minutes(min)+' in all','Review preparation'].filter(Boolean).join(' · '),lead:icon('pot'),after:icon('right'),key:'pw-prep',onclick:()=>prepSheet(list)}),
-    row({title:n?`${n} ${P.plural(n,'ingredient')} missing`:'Everything is at home',sub:!n?null:!need.todo.length?'All on your list':n>need.todo.length?`${n-need.todo.length} already on your list`:'Not on your list yet',
+    row({title:n?`${n} ${P.plural(n,'ingredient')} missing`:need.blind.length?'Ingredients not checked':'Everything is at home',sub:need.blind.length?'No recipe for '+P.list([...new Set(need.blind)]):!n?null:!need.todo.length?'All on your list':n>need.todo.length?`${n-need.todo.length} already on your list`:'Not on your list yet',
       lead:icon(n?'shopping':'check'),after:n?icon('right'):null,key:'pw-need',onclick:n?()=>needSheet(need,names):null}),
     need.todo.length>0&&h('div',{class:'pw-act'},btn(`Add ${need.todo.length} to Shopping`,()=>run({t:'shop.add',items:P.lackItems(need.todo,names)},{say:`${need.todo.length} on the shopping list`}),'main',{key:'pw-add','data-once':true})));
 }

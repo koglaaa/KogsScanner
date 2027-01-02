@@ -62,7 +62,7 @@
 .ck-name{font:400 1.5rem/1.25 var(--serif);padding:0 4px;overflow-wrap:anywhere}
 .ck-facts{display:flex;flex-wrap:wrap;gap:4px 22px;padding:0 4px}
 .ck-facts dt{font-size:.75rem;color:var(--soft)}.ck-facts dd{font-weight:600}
-.ck-start{position:fixed;z-index:19;left:var(--gap);right:var(--gap);max-width:612px;margin-inline:auto;bottom:calc(var(--nav) + var(--sab) + 28px);min-height:52px;display:flex;align-items:center;justify-content:center;padding:0 16px;border-radius:26px;background:var(--green);color:var(--on-green);box-shadow:0 6px 18px #17263340;font-weight:600;text-decoration:none}
+.ck-start{position:fixed;z-index:19;left:var(--gap);right:var(--gap);max-width:612px;margin-inline:auto;bottom:calc(var(--nav) + var(--sab) + var(--scanup) + 8px);min-height:52px;display:flex;align-items:center;justify-content:center;padding:0 16px;border-radius:26px;background:var(--green);color:var(--on-green);box-shadow:0 6px 18px #17263340;font-weight:600;text-decoration:none}
 .kbup .ck-start{display:none}
 main:has(.ck-start){padding-bottom:calc(var(--nav) + var(--sab) + 104px)}
 body:has(.ck-start) div#toast{bottom:calc(var(--nav) + var(--sab) + 88px)}

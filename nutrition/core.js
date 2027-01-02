@@ -516,8 +516,10 @@ function mergeRecord(name, x, y) {
   const groups = groupsOf(name, x, y);
   for (const g of [...Object.keys(fx), ...Object.keys(fy)]) if (g !== '*' && !groups.has(g)) groups.set(g, new Set());
   for (const [g, keys] of groups) {
-    const a = when(fx, g), b = when(fy, g), from = a !== b ? (a > b ? x : y) : partOf(x, keys) >= partOf(y, keys) ? x : y;
-    for (const k of keys) if (from[k] !== undefined) out[k] = from[k];
+    const a = when(fx, g), b = when(fy, g), px = partOf(x, keys), py = partOf(y, keys), from = a !== b ? (a > b ? x : y) : px >= py ? x : y;
+    // an empty field and a missing one say the same, so neither has a time: written as empty then, or the two devices would
+    // each keep their own text and send it to each other for ever
+    for (const k of keys) { const v = from[k] === undefined && px === py ? (from === x ? y : x)[k] : from[k]; if (v !== undefined) out[k] = v; }
     f[g] = Math.max(a, b);
   }
   return tidy({ ...out, at: Math.min(x.at, y.at), up: Math.max(x.up, y.up), f: { '*': Math.min(...Object.values(f)), ...f } });
@@ -729,6 +731,19 @@ function settleItem(tx, item, food, q, u, id) {
   else tx.update('shop', item, { take: { id, q: item.q, u: item.u }, checked: true, bought: true });
 }
 
+// A purchase that is taken back: what it covered is open again. What the person had added to the plan stays theirs.
+function reopen(tx, item, buy) {
+  const id = buy.id;
+  const takes = Object.entries(item.g).filter(([, x]) => x[0] !== 0), last = takes.reduce((a, b) => (b[1][2] > a[1][2] ? b : a), takes[0]);
+  const extra = last && extraOf(item.bought ? { ...item, q: last[1][0], u: last[1][1] } : item);
+  // one purchase covered it all: nothing is left that says it was bought
+  const line = tx.update('shop', item, { take: { id, q: 0, u: item.u }, ...(takes.every(([x]) => x === id) && { bought: false, checked: false }) });
+  const open = extra === null || extra === undefined || line.bought ? null : convert(null, line.q, line.u, line.plan.u);
+  // a purchase of an older version does not say how much of the plan it took
+  const asked = open === null ? null : r3(isNum(buy.plan?.less) ? line.plan.q + buy.plan.less : Math.max(0, open - extra));
+  if (asked !== null && asked !== line.plan.q) tx.update('shop', line, { plan: { ...line.plan, q: asked } });
+}
+
 /* ---------- what a meal plan needs ----------
    A line with `plan` belongs to the meal plan of a week: {k: week, key: what it is there, q, u: what the plan asked for}.
    The person may change its amount; the difference to plan.q is theirs and stays when the plan changes. Lines without
@@ -743,7 +758,9 @@ function planPart(item, food, q, u, lot) {
   if (!item?.plan) return null;
   const { k, key } = item.plan;
   const got = item.q === null ? null : convert(food, q, u, item.u) ?? item.q;
-  return { k, key, q: got, u: item.u, kept: !!lot && item.q !== null && convert(null, 1, lot.unit, item.u) !== null };
+  // less: how much smaller the plan of the line got by it, see lessPlanned
+  const rest = lessPlanned(item, got).plan, less = restOf(item, food, q, u) > 0 && rest ? r3(item.plan.q - rest.q) : 0;
+  return { k, key, q: got, u: item.u, less, kept: !!lot && item.q !== null && convert(null, 1, lot.unit, item.u) !== null };
 }
 const extraOf = i => (i.q === null || !i.plan || i.plan.q === null ? null : (x => (x === null ? null : r3(x - i.plan.q)))(convert(null, i.q, i.u, i.plan.u)));
 
@@ -751,7 +768,7 @@ function planLine(tx, k, raw, count) {
   const name = text(raw.name) || fail('bad_input', 'A name is needed.');
   const key = text(raw.key) || norm(name), q = shopQty(raw.q), u = itemUnit(q, raw.u), need = (raw.need || []).map(String);
   const own = Object.values(tx.state.shop).filter(i => i.plan?.k === k && i.plan.key === key && !i.bought);
-  const line = own.find(i => !i.checked), bought = Object.values(tx.state.buys).filter(b => b.plan?.k === k && b.plan.key === key && !b.plan.kept);
+  const line = own.find(i => !i.checked), bought = Object.values(tx.state.buys).filter(b => b.plan?.k === k && b.plan.key === key && !b.plan.kept && !b.reversed);
   const add = list => list.reduce((s, x) => s + (convert(null, x.q ?? 0, x.u, u) ?? 0), 0);
   let want = null;
   if (q !== null) {
@@ -904,11 +921,9 @@ function addRow(tx, row, head) {
   const took = buyId || `${tx.base}:${item?.id}`;
   if (item?.checked) tx.update('shop', item, { take: { id: took, q: item.q, u: item.u }, bought: true });
   else if (item) settleItem(tx, item, food, q, u, took);
-  const lotId = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }).id : null;
-  if (buyId && lotId) {
-    const buy = need(tx, 'buys', buyId);
-    tx.update('buys', buy, { lotId });
-  }
+  const lot = row.stock ? addStock(tx, food, food ? food.name : name, { q, u }, { loc, date: row.date, bought: head.d, unitFrom: from }) : null, lotId = lot ? lot.id : null;
+  const plan = planPart(item, food, q, u, lot);
+  if (buyId && (lotId || plan)) tx.update('buys', need(tx, 'buys', buyId), { ...(lotId && { lotId }), ...(plan && { plan: item.checked ? { ...plan, less: 0 } : plan }) });
   if (row.mark !== false) {
     const old = markOf(tx.state, name);
     // a size that came from the linked food stays with the food, so a corrected pack counts next time
@@ -1035,7 +1050,7 @@ const OPS = {
         }
       }
       const item = buy.itemId && get(tx.state.shop, buy.itemId);
-      if (item && has(item.g || {}, buy.id)) tx.update('shop', item, { take: { id: buy.id, q: 0, u: item.u } });
+      if (item && has(item.g || {}, buy.id)) reopen(tx, item, buy);
       tx.update('buys', buy, { reversed: true, reversedAt: tx.now });
       reversed++;
     }
@@ -1287,6 +1302,22 @@ const OPS = {
     const plan = planPart(item, food, q, u, lot);
     if (plan) buy = tx.update('buys', buy, { plan });
     return { id: buy.id, lotId: lot ? lot.id : null };
+  },
+  // bought, but never put in the pantry: the same purchase gets its stock, so nothing is counted or paid twice
+  'buy.stock'(tx, op) {
+    const item = op.itemId ? get(tx.state.shop, op.itemId) : null;
+    let buy = op.buyId ? need(tx, 'buys', op.buyId) : null;
+    if (buy && (buy.lotId || buy.reversed)) fail('repeat', 'This purchase is in the pantry already.');
+    // a line marked bought with no purchase behind it gets one, without a price
+    if (!buy && (!item?.bought || Object.values(tx.state.buys).some(b => b.itemId === item.id && !b.reversed))) fail('repeat', 'Nothing is waiting here any more.');
+    startOnce(tx, `stock:${buy ? buy.id : item.id}`);
+    const food = knownFood(tx, buy ? buy.foodId : item.foodId), name = buy ? buy.name : item.name;
+    const q = positive(op.q), u = knownUnit(op.u);
+    if (!buy) buy = tx.create('buys', { name, foodId: food ? food.id : null, q, u, cents: null, store: null, d: tx.today, itemId: item.id });
+    const lot = addStock(tx, food, name, { q, u }, { loc: op.loc, date: { kind: 'unknown', d: null }, bought: buy.d });
+    const plan = buy.plan && !buy.plan.kept && buy.plan.u && convert(null, 1, lot.unit, buy.plan.u) !== null ? { ...buy.plan, kept: true } : buy.plan;
+    tx.update('buys', buy, { lotId: lot.id, ...(plan && { plan }) });
+    return { id: buy.id, lotId: lot.id };
   },
   'shop.del'(tx, { itemId }) {
     need(tx, 'shop', itemId);
@@ -1795,6 +1826,13 @@ function repairStock(merged) {
     const own = (get(merged.diary, ref)?.moveIds || []).map(id => get(merged.moves, id)).filter(m => m?.lotId === lotId);
     const off = r3(own.reduce((s, m) => s + m.q, 0) - sum);
     if (off) fix(lotId, off, ref);
+  }
+  // a receipt taken back on one device while its amount was corrected on the other: the correction must not leave stock behind
+  for (const b of Object.values(merged.buys)) {
+    const q = b.reversed && has(merged.lots, b.lotId) ? lotQty(merged, b.lotId) : 0;
+    if (!(q > 0)) continue;
+    const own = Object.values(merged.moves).filter(m => m.lotId === b.lotId);
+    if (own.some(m => m.ref === b.id && m.why === 'correct' && m.q > 0) && !own.some(m => m.ref !== b.id && m.q > 0 && m.at > b.reversedAt)) fix(b.lotId, -q, b.lotId);
   }
   for (const lotId of Object.keys(merged.lots)) {
     const q = lotQty(merged, lotId);

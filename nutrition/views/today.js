@@ -28,6 +28,26 @@ function isLogged(x){
   const st=P.st(),id=x.recipeId;
   return Object.values(st.diary).some(e=>e.slot===x.slot||!e.slot&&id&&e.d===x.d&&e.meal===x.meal&&(e.recipeId===id||st.lots[e.lotId]?.recipeId===id));
 }
+// The dishes that are cooked on a day, each once: also one that is made ahead for other days. Nothing is needed any more for one
+// that is cooked or was eaten from. A course is made with its meal. Every page that says what is missing asks here.
+const isEaten=x=>x.ok||x.done||isLogged(x);
+function dishesOn(d){
+  const all=Plan.list().filter(x=>x.kind==='cook'||x.kind==='left'),key=x=>x.batch||x.slot,used=new Set(all.filter(isEaten).map(key)),own=new Set(all.filter(x=>x.kind==='cook').map(key)),out=new Map();
+  for(const x of all)if((x.kind==='cook'||x.cook&&(!x.want||own.has(key(x))))&&(x.cook||x.d)===d&&!used.has(key(x))&&!out.has(key(x)))out.set(key(x),{x,name:x.name,r:recipeOf(x),n:x.portions||P.num(P.prof().household)||recipeOf(x)?.serves||1});
+  for(const x of all)if(x.d===d&&!isEaten(x))(x.courses||[]).forEach((c,i)=>{if(c.done||(c.optional||c.required===false)&&c.selected!==true)return;const r=recipeOf(c);out.set(x.slot+'/'+i,{x,name:c.name||r?.name||'',r,n:c.portions||r?.serves||1})});
+  return[...out.values()];
+}
+// What they still need, as P.lack says it. What is cooked before these days takes its part of the pantry first, so that the days
+// together miss exactly what the week misses. blind: dishes whose recipe is not here
+function needFor(days){
+  const due=days.flatMap(dishesOn),cook=due.filter(c=>c.r),first=[];for(let d=App.today();d<days[0];d=KN.addDays(d,1))first.push(...dishesOn(d).filter(c=>c.r));
+  const need=P.lack(P.together([...first,...cook]),1);
+  if(first.length){const taken=P.lack(P.together(first),1).list,mine=new Set(P.together(cook).ing.map(i=>i.foodId||KN.normName(i.n)));
+    const less=m=>{const t=taken.find(y=>(y.ing.foodId||KN.normName(y.ing.n))===(m.ing.foodId||KN.normName(m.ing.n))&&y.short?.u===m.short?.u);if(!t||!m.short||!t.short)return m;
+      const q=+(m.short.q-t.short.q).toFixed(3);return q>0?{...m,short:{...m.short,q},todo:m.todo==null?null:Math.min(m.todo,q)}:null};
+    need.list=need.list.filter(m=>mine.has(m.ing.foodId||KN.normName(m.ing.n))).map(less).filter(Boolean);need.todo=need.list.filter(m=>m.todo!==0)}
+  return{...need,due,cook,blind:due.filter(c=>!c.r).map(c=>c.name)};
+}
 const planOf=(d,m)=>Plan.list().filter(x=>x.d===d&&(!m||x.meal===m)&&!isLogged(x));
 const KIND={quick:'Quick meal',out:'Eating out',takeaway:'Takeaway'};
 const how=x=>x.kind==='cook'?(x.done?'Cooked':'To cook'):x.kind==='left'?(x.done?'Heat up':'From cooked portions'):KIND[x.kind]||'';
@@ -215,5 +235,5 @@ function entrySheet(id){
       const op={t:'diary.edit',entryId:id,d:d.value,meal:mc.value,note:note.value,...(g&&(g.q!==e.q||g.u!==e.u)?g:{})};
       if(run(op,{say:'Saved',sheet:s}))s.close()},'main')));
 }
-window.Diary={batchSheet,recipeSheet,addSheet,entrySheet,waterSheet,drink,litre,hintBody,planOf,recipeOf,nextMeal,noPlan,logBtn,logPlanned,logWord,stateText,how,setDay,planBtn,refreshWater:()=>waterShow?.()};
+window.Diary={batchSheet,recipeSheet,addSheet,entrySheet,waterSheet,drink,litre,hintBody,planOf,recipeOf,dishesOn,needFor,nextMeal,noPlan,logBtn,logPlanned,logWord,stateText,how,setDay,planBtn,refreshWater:()=>waterShow?.()};
 })();
