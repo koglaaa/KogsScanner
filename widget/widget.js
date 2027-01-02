@@ -2,7 +2,7 @@
 // The list is read from the person's own Google Sheet, which the web app fills by itself. Nothing here writes to it.
 // Without that data every link still works.
 const SHEET = "YOUR_SHEET_ID";
-const APP = "https://koglaaa.github.io/KogsScanner/nutrition/#";
+const APP = "https://koglaaa.github.io/morrow-table/nutrition/#";
 const PAPER = { light: "#FFFFFF", dark: "#15201B" }, GROUND = { linear: [PAPER, PAPER] };
 const INK = { light: "#172633", dark: "#EBF1EE" }, GRAY = { light: "#4C5A66", dark: "#A9B8B0" };
 const GREEN = { light: "#187647", dark: "#6FCB9A" }, FIELD = { light: "#E2F0E8", dark: "#22392E" };

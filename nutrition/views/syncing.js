@@ -159,7 +159,7 @@ const bare=()=>!Object.keys(Store.state.profile).length&&!Object.keys(Store.stat
 const waiting=()=>bare()&&(!!cfg&&!cfg.at&&(!status||status.state==='busy')||!!liveCfg&&!liveCfg.at&&live?.status.state!=='error'&&!live?.status.ready);
 
 // ---- the page ----
-const GUIDE='https://github.com/koglaaa/KogsScanner/blob/main/sync/SETUP.md';
+const GUIDE='https://github.com/koglaaa/morrow-table/blob/main/sync/SETUP.md';
 const bodyOf=(...k)=>h('div',{class:'pbody stack'},...k);
 const p={autocapitalize:'off',autocorrect:'off',spellcheck:'false'};
 function livePanel(){

@@ -1,4 +1,4 @@
-# KogsScanner
+# Morrow Table
 
 A barcode scanner for supermarket products that runs in the phone's browser. Open the page, allow the camera, and hold a barcode inside the frame.
 
